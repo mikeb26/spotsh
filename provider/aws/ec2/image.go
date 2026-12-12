@@ -6,6 +6,7 @@ package ec2
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -24,6 +25,125 @@ type Image struct {
 	client      *ec2.Client
 	description types.Image
 	owner       spotsh.ImageOwner
+}
+
+// ID returns the native AMI ID.
+func (image *Image) ID() spotsh.ImageID {
+	return spotsh.ImageID(aws.ToString(image.description.ImageId))
+}
+
+// Owner returns the observed ownership of the AMI.
+func (image *Image) Owner() spotsh.ImageOwner {
+	return image.owner
+}
+
+// Name returns the AMI name.
+func (image *Image) Name() (string, error) {
+	return aws.ToString(image.description.Name), nil
+}
+
+// State returns the lifecycle state observed during discovery.
+func (image *Image) State() (spotsh.ImageState, error) {
+	switch image.description.State {
+	case types.ImageStatePending:
+		return spotsh.ImageStateCreating, nil
+	case types.ImageStateAvailable:
+		return spotsh.ImageStateReady, nil
+	case types.ImageStateInvalid, types.ImageStateFailed, types.ImageStateError:
+		return spotsh.ImageStateFailed, nil
+	case types.ImageStateDeregistered:
+		return spotsh.ImageStateDeleted, nil
+	default:
+		return spotsh.ImageStateUnknown, nil
+	}
+}
+
+// Destroy deregisters an account-owned AMI and preserves its backing snapshots.
+func (image *Image) Destroy(ctx context.Context) error {
+	id := image.ID()
+	if image.owner != spotsh.ImageOwnerSelf {
+		return fmt.Errorf("deregister AMI %q: ownership by this account is required: %w", id, errors.ErrUnsupported)
+	}
+	result, err := image.client.DeregisterImage(ctx, &ec2.DeregisterImageInput{
+		ImageId:                   aws.String(string(id)),
+		DeleteAssociatedSnapshots: aws.Bool(false),
+	})
+	if err != nil {
+		return fmt.Errorf("deregister AMI %q: %w", id, err)
+	}
+	if result.Return != nil && !*result.Return {
+		return fmt.Errorf("deregister AMI %q: EC2 reported failure", id)
+	}
+	return nil
+}
+
+// ListImages returns all account-owned AMIs in the configured region.
+func ListImages(ctx context.Context, awsCfg aws.Config) ([]*Image, error) {
+	return listImages(ctx, ec2.NewFromConfig(awsCfg))
+}
+
+func listImages(ctx context.Context, client *ec2.Client) ([]*Image, error) {
+	paginator := ec2.NewDescribeImagesPaginator(client, &ec2.DescribeImagesInput{
+		Owners:     []string{"self"},
+		MaxResults: aws.Int32(100),
+	})
+	var images []*Image
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list account-owned AMIs: %w", err)
+		}
+		for _, description := range page.Images {
+			if aws.ToString(description.ImageId) == "" {
+				return nil, fmt.Errorf("list account-owned AMIs: EC2 returned an image without an ID")
+			}
+			images = append(images, &Image{client: client, description: description, owner: spotsh.ImageOwnerSelf})
+		}
+	}
+	return images, nil
+}
+
+// LookupImage returns an exact AMI visible to the account in the configured region.
+func LookupImage(ctx context.Context, awsCfg aws.Config, id spotsh.ImageID) (*Image, error) {
+	client := ec2.NewFromConfig(awsCfg)
+	description, err := describeSingleImage(ctx, client, string(id))
+	if err != nil {
+		return nil, fmt.Errorf("look up AMI %q: %w", id, err)
+	}
+	owner, err := lookupImageOwner(ctx, client, description)
+	if err != nil {
+		return nil, fmt.Errorf("look up ownership for AMI %q: %w", id, err)
+	}
+	return &Image{client: client, description: *description, owner: owner}, nil
+}
+
+func lookupImageOwner(ctx context.Context, client *ec2.Client, description *types.Image) (spotsh.ImageOwner, error) {
+	switch aws.ToString(description.ImageOwnerAlias) {
+	case "amazon":
+		return spotsh.ImageOwnerProvider, nil
+	case "aws-marketplace":
+		return spotsh.ImageOwnerThirdParty, nil
+	}
+	if aws.ToString(description.OwnerId) == "" {
+		return spotsh.ImageOwnerUnknown, nil
+	}
+	// A filter gives an empty match for a visible image owned by another account.
+	result, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		Owners: []string{"self"},
+		Filters: []types.Filter{{
+			Name:   aws.String("image-id"),
+			Values: []string{*description.ImageId},
+		}},
+	})
+	if err != nil {
+		return spotsh.ImageOwnerUnknown, err
+	}
+	for _, owned := range result.Images {
+		if aws.ToString(owned.ImageId) == *description.ImageId {
+			return spotsh.ImageOwnerSelf, nil
+		}
+	}
+	return spotsh.ImageOwnerThirdParty, nil
 }
 
 type imageIdEntry struct {
@@ -228,7 +348,7 @@ func GetRootVolName(ctx context.Context, ec2Client *ec2.Client,
 func GetAmiIdFromName(awsCfg aws.Config, ec2Client *ec2.Client,
 	amiName string) (string, error) {
 
-	lookupImagesResult, err := lookupImagesCommon(awsCfg, ec2Client)
+	lookupImagesResult, err := lookupImagesCommon(context.Background(), ec2Client)
 	if err != nil {
 		return "", err
 	}
@@ -270,6 +390,9 @@ func GetAmiUser(awsCfg aws.Config, amiId string, amiName string) (string, error)
 func describeSingleImage(ctx context.Context, ec2Client *ec2.Client,
 	amiId string) (*types.Image, error) {
 
+	if amiId == "" {
+		return nil, fmt.Errorf("AMI ID is required")
+	}
 	dryRun := false
 	descInput := &ec2.DescribeImagesInput{
 		DryRun:   &dryRun,
@@ -282,6 +405,9 @@ func describeSingleImage(ctx context.Context, ec2Client *ec2.Client,
 	if len(descOutput.Images) != 1 {
 		return nil, fmt.Errorf("Unexpected image count returned(%v) for %v description",
 			len(descOutput.Images), amiId)
+	}
+	if returned := aws.ToString(descOutput.Images[0].ImageId); returned != amiId {
+		return nil, fmt.Errorf("EC2 returned AMI %q for ID %q", returned, amiId)
 	}
 
 	return &descOutput.Images[0], nil
@@ -322,33 +448,26 @@ type LookupImagesResult struct {
 func LookupImages(awsCfg aws.Config) (LookupImagesResult, error) {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 
-	return lookupImagesCommon(awsCfg, ec2Client)
+	return lookupImagesCommon(context.Background(), ec2Client)
 }
 
-func lookupImagesCommon(awsCfg aws.Config,
+func lookupImagesCommon(ctx context.Context,
 	ec2Client *ec2.Client) (LookupImagesResult, error) {
 
 	lookupImagesResult := LookupImagesResult{
 		Images: make(map[string]*LookupImageItem),
 	}
 
-	dryRun := false
-	descInput := &ec2.DescribeImagesInput{
-		DryRun: &dryRun,
-		Owners: []string{"self"},
-	}
-
-	ctx := context.Background()
-	descOutput, err := ec2Client.DescribeImages(ctx, descInput)
+	images, err := listImages(ctx, ec2Client)
 	if err != nil {
 		return lookupImagesResult, err
 	}
 
-	for _, imgDesc := range descOutput.Images {
+	for _, image := range images {
 		lookupImageItem := &LookupImageItem{
-			Name:      *imgDesc.Name,
-			Id:        *imgDesc.ImageId,
-			Ownership: "self",
+			Name:      aws.ToString(image.description.Name),
+			Id:        string(image.ID()),
+			Ownership: string(image.Owner()),
 		}
 
 		lookupImagesResult.Images[lookupImageItem.Id] = lookupImageItem

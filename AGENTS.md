@@ -55,6 +55,9 @@ Agent guidance:
 - Update this `AGENTS.md` whenever you change workflows, repo layout, build/test commands, CI behavior, or any guidance an agent would rely on.
 
 ## Code style / conventions
+- Keep commands common to all providers. Stop and consult the user if the CLI appears to need a provider or resource type assertion or if a shared interface needs to change.
+- Use AWS as the source of truth for lifecycle state and prefer instance tags for discovery. Never persist running state locally. Keep VPN session tracking local so the client can restore its network configuration.
+- Reserve `suspending` and `suspended` for resumable instances and use the same selection rule across providers for bare `spotsh`.
 - Run `gofmt` on any modified `.go` files.
 - Prefer small, targeted changes; avoid introducing new dependencies unless necessary.
 - Keep CLI UX stable:

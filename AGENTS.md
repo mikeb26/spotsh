@@ -8,7 +8,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt`, `version.txt`, and VPN setup/teardown scripts.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
 - `provider/aws/ec2/spot/` handles spot instances and pricing.
-- `types.go`: Shared types (e.g., supported OS list).
+- `os.go`: Shared operating system names.
 - `.circleci/`: CI build/test/release pipeline.
 
 ## Setup / build commands

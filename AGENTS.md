@@ -11,7 +11,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `vpn/`: WireGuard key handling, remote setup, local routing and teardown, and embedded scripts. Use `StartSession` and `StopSession` for local session tracking and `StopSessionFor` before terminating a matching instance. The local record is `vpn-session.json` under `config.Dir()`.
 - `provider/aws/region.go` provides the default AWS region list. Use `ListRegions` for aggregate queries and `EnabledRegions` for validation or service-specific availability checks. Pass concrete region IDs to `provider.QueryRegions` for concurrent reports.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
-- `provider/aws/ec2/spot/` handles spot instances, pricing, and typed EC2 Spot settings with a fallback to the legacy preferences file.
+- `provider/aws/ec2/spot/` handles spot instances, pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file.
 - `os.go`: Shared operating system names, descriptions, and default.
 - `.circleci/`: CI build/test/release pipeline.
 
@@ -32,7 +32,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, and VPN tests mock network, sudo, and AWS operations).
   - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
-  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|ProviderIDOffline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

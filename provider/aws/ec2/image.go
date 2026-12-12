@@ -20,11 +20,15 @@ import (
 
 const DefaultOperatingSystem = spotsh.DefaultOperatingSystem
 
+var _ spotsh.Image = (*Image)(nil)
+
 // Image is an observed AMI and the regional EC2 client used to manage it.
 type Image struct {
 	client      *ec2.Client
 	description types.Image
 	owner       spotsh.ImageOwner
+	usedBytes   uint64
+	usedErr     error
 }
 
 // ID returns the native AMI ID.
@@ -79,7 +83,13 @@ func (image *Image) Destroy(ctx context.Context) error {
 
 // ListImages returns all account-owned AMIs in the configured region.
 func ListImages(ctx context.Context, awsCfg aws.Config) ([]*Image, error) {
-	return listImages(ctx, ec2.NewFromConfig(awsCfg))
+	client := ec2.NewFromConfig(awsCfg)
+	images, err := listImages(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	loadImageUsedCapacities(ctx, client, images)
+	return images, nil
 }
 
 func listImages(ctx context.Context, client *ec2.Client) ([]*Image, error) {
@@ -114,7 +124,9 @@ func LookupImage(ctx context.Context, awsCfg aws.Config, id spotsh.ImageID) (*Im
 	if err != nil {
 		return nil, fmt.Errorf("look up ownership for AMI %q: %w", id, err)
 	}
-	return &Image{client: client, description: *description, owner: owner}, nil
+	image := &Image{client: client, description: *description, owner: owner}
+	loadImageUsedCapacities(ctx, client, []*Image{image})
+	return image, nil
 }
 
 func lookupImageOwner(ctx context.Context, client *ec2.Client, description *types.Image) (spotsh.ImageOwner, error) {

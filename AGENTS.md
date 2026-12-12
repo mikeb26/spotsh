@@ -6,6 +6,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 ## Repository layout
 - `.github/ISSUE_TEMPLATE/`: GitHub issue forms for bugs, feature requests, and documentation.
 - `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt`, `version.txt`, and VPN setup/teardown scripts.
+- `internal/config/` defines global settings, per-provider file paths, and atomic JSON reads and edits. Use `config.Dir()` for the `spotsh` directory under `os.UserConfigDir()`.
 - `ssh/`: Prepared SSH destinations, direct TCP probes, and local OpenSSH client invocation. Providers with direct connections can call `ssh.Probe` during preparation. Providers using a proxy should skip the probe.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
 - `provider/aws/ec2/spot/` handles spot instances and pricing.
@@ -50,7 +51,8 @@ CI-specific:
 
 Agent guidance:
 - Do **not** run AWS integration tests unless the user explicitly wants it and understands the cost/side effects.
-- If you need quick validation in restricted environments, use `go test . ./cmd/spotsh` plus `gofmt`/compile checks.
+- Tests that use spotsh settings or VPN keys should set a temporary `HOME` and clear `XDG_CONFIG_HOME` or point it at a temporary directory.
+- If you need quick validation in restricted environments, use the local unit test command above plus `gofmt` and compile checks.
 
 ## Keeping AGENTS.md up to date
 - Update this `AGENTS.md` whenever you change workflows, repo layout, build/test commands, CI behavior, or any guidance an agent would rely on.

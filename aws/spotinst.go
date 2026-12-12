@@ -1,4 +1,4 @@
-/* Copyright © 2022-2024 Mike Brown. All Rights Reserved.
+/* Copyright © 2022-2026 Mike Brown. All Rights Reserved.
  *
  * See LICENSE file at the root of this package for license terms
  */

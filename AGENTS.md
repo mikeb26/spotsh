@@ -36,7 +36,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPrepareSSH(Offline|CancellationOffline)$'` (SSH preparation tests also fake public IP discovery and SSH probe results).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPrepareUDP(Cancellation)?Offline$'` (UDP preparation tests use a loopback EC2 endpoint and fake caller IP discovery).
-  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInstanceTerminate(Cancellation)?Offline$'` (lifecycle tests use a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInstance(Terminate|Capture)(Cancellation)?Offline$'` (lifecycle tests use a loopback EC2 endpoint).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

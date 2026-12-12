@@ -80,6 +80,14 @@ func (inst *instance) Terminate(ctx context.Context) error {
 	return nil
 }
 
+func (inst *instance) CreateImage(ctx context.Context, name, description string) (spotsh.Image, error) {
+	image, err := providerec2.CaptureImage(ctx, inst.cfg, inst.ID(), name, description)
+	if err != nil {
+		return nil, err
+	}
+	return image, nil
+}
+
 // listInstances returns the spotsh-managed instances in the specified region.
 func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([]*instance, error) {
 	cfg, err := regionalConfig(ctx, region)

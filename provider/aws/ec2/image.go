@@ -493,6 +493,25 @@ func CreateImage(awsCfg aws.Config, instanceId string, name string,
 	return createImage(context.Background(), ec2.NewFromConfig(awsCfg), instanceId, name, desc)
 }
 
+// CaptureImage starts AMI creation and returns the new image without waiting
+// for EC2 to publish its block device and snapshot metadata.
+func CaptureImage(ctx context.Context, awsCfg aws.Config, instanceID spotsh.InstanceID, name, description string) (*Image, error) {
+	client := ec2.NewFromConfig(awsCfg)
+	id, err := createImage(ctx, client, string(instanceID), name, description)
+	if err != nil {
+		return nil, fmt.Errorf("capture AMI from EC2 instance %q in %s: %w", instanceID, awsCfg.Region, err)
+	}
+	return &Image{
+		client: client,
+		owner:  spotsh.ImageOwnerSelf,
+		description: types.Image{
+			ImageId: aws.String(id),
+			Name:    aws.String(name),
+			State:   types.ImageStatePending,
+		},
+	}, nil
+}
+
 func createImage(ctx context.Context, ec2Client *ec2.Client, instanceId, name, desc string) (string, error) {
 	imageTags, err := getImageTagsFromInstance(ctx, ec2Client, instanceId)
 	if err != nil {
@@ -522,7 +541,11 @@ func createImage(ctx context.Context, ec2Client *ec2.Client, instanceId, name, d
 		return "", err
 	}
 
-	return *result.ImageId, nil
+	id := aws.ToString(result.ImageId)
+	if id == "" {
+		return "", errors.New("EC2 returned no ID for the new AMI")
+	}
+	return id, nil
 }
 
 func getImageTagsFromInstance(ctx context.Context, ec2Client *ec2.Client,

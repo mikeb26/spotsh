@@ -875,6 +875,10 @@ func formatCreateFleetErrors(fleetErrors []types.CreateFleetError) string {
 }
 
 func TerminateInstance(awsCfg aws.Config, instanceId string) error {
+	return terminateInstance(context.Background(), awsCfg, instanceId)
+}
+
+func terminateInstance(ctx context.Context, awsCfg aws.Config, instanceId string) error {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 
 	dryRun := false
@@ -882,13 +886,8 @@ func TerminateInstance(awsCfg aws.Config, instanceId string) error {
 		InstanceIds: []string{instanceId},
 		DryRun:      &dryRun,
 	}
-	ctx := context.Background()
 	_, err := ec2Client.TerminateInstances(ctx, termInput)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return err
 }
 
 func UpdateTag(awsCfg aws.Config, instanceId string, key string,

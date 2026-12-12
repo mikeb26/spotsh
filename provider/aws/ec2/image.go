@@ -490,10 +490,10 @@ func lookupImagesCommon(ctx context.Context,
 
 func CreateImage(awsCfg aws.Config, instanceId string, name string,
 	desc string) (string, error) {
+	return createImage(context.Background(), ec2.NewFromConfig(awsCfg), instanceId, name, desc)
+}
 
-	ec2Client := ec2.NewFromConfig(awsCfg)
-	ctx := context.Background()
-
+func createImage(ctx context.Context, ec2Client *ec2.Client, instanceId, name, desc string) (string, error) {
 	imageTags, err := getImageTagsFromInstance(ctx, ec2Client, instanceId)
 	if err != nil {
 		return "", err

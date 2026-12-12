@@ -28,6 +28,10 @@ an existing spot shell instance. If a spot shell instance does not
 exist, it will be created. The OpenSSH ssh and scp clients are located
 on PATH.
 
+SSH and SCP wait for the instance's public IP address and SSH port.
+If the port times out, spotsh checks whether its security group allows
+SSH from your public IP and adds a rule if needed.
+
 SSHFLAGS:                                       | DEFAULT
   --instance-id <EC2_instance_id>               | existing spotsh
                                                   instance if running

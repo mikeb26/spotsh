@@ -11,12 +11,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"sort"
 	"strings"
-	"syscall"
-	"time"
 	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -325,8 +322,11 @@ func stringSlice2iTypeSlice(iTypesStr []string) []types.InstanceType {
 }
 
 func terminateMain(awsCfg aws.Config, args []string) error {
-	selectedInstance, err := selectOrLaunchWithArgs(awsCfg, "spotsh terminate",
-		false, &args)
+	id, _, err := parseInstanceArgs("spotsh terminate", args)
+	if err != nil {
+		return err
+	}
+	selectedInstance, err := selectOrLaunch(awsCfg, false, id)
 	if err != nil {
 		return err
 	}
@@ -351,25 +351,16 @@ func sshMain(awsCfg aws.Config, args []string) error {
 }
 
 func scpMain(awsCfg aws.Config, args []string) error {
-	selectedInstance, err := selectOrLaunchWithArgs(awsCfg, "spotsh scp", false, &args)
+	dest, args, err := prepareDestination(awsCfg, "spotsh scp", false, args)
 	if err != nil {
 		return err
 	}
 
-	if err := ssh.ExecSCP(ec2SSHDestination(selectedInstance), args, os.Stdout); err != nil {
+	if err := ssh.ExecSCP(dest, args, os.Stdout); err != nil {
 		return fmt.Errorf("failed to exec scp: %w", err)
 	}
 
 	return nil
-}
-
-func ec2SSHDestination(instance *spot.LaunchEc2SpotResult) ssh.Destination {
-	return ssh.Destination{
-		Host:         instance.PublicIp,
-		User:         instance.User,
-		IdentityFile: instance.LocalKeyFile,
-		Options:      []string{"StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null"},
-	}
 }
 
 func imageMain(awsCfg aws.Config, args []string) error {
@@ -405,25 +396,40 @@ func imageMain(awsCfg aws.Config, args []string) error {
 	return nil
 }
 
-func selectOrLaunchWithArgs(awsCfg aws.Config, cmdName string, canLaunch bool,
-	args *[]string) (*spot.LaunchEc2SpotResult, error) {
+func prepareDestination(awsCfg aws.Config, cmdName string, canLaunch bool, args []string) (ssh.Destination, []string, error) {
+	id, args, err := parseInstanceArgs(cmdName, args)
+	if err != nil {
+		return ssh.Destination{}, nil, err
+	}
+	selectedInstance, err := selectShell(awsCfg, canLaunch, id)
+	if err != nil {
+		return ssh.Destination{}, nil, err
+	}
+	dest, err := spot.PrepareInstanceSSH(context.Background(), awsCfg, spotsh.InstanceID(selectedInstance.InstanceId))
+	return dest, args, err
+}
 
-	sshOpts := struct {
-		instanceId string
-	}{}
-
+func parseInstanceArgs(cmdName string, args []string) (string, []string, error) {
 	f := flag.NewFlagSet(cmdName, flag.ContinueOnError)
-	f.StringVar(&sshOpts.instanceId, "instance-id", "", "EC2 instance id")
-	err := f.Parse(*args)
+	id := f.String("instance-id", "", "EC2 instance id")
+	if err := f.Parse(args); err != nil {
+		return "", nil, err
+	}
+	return *id, f.Args(), nil
+}
+
+func selectOrLaunch(awsCfg aws.Config, canLaunch bool, instanceId string) (*spot.LaunchEc2SpotResult, error) {
+	selectedInstance, err := selectShell(awsCfg, canLaunch, instanceId)
 	if err != nil {
 		return nil, err
 	}
-
-	*args = f.Args()
-	return selectOrLaunch(awsCfg, canLaunch, sshOpts.instanceId)
+	if selectedInstance.LocalKeyFile == "" {
+		return nil, fmt.Errorf("Could not find local ssh key for instance w/ id %v", selectedInstance.InstanceId)
+	}
+	return selectedInstance, nil
 }
 
-func selectOrLaunch(awsCfg aws.Config, canLaunch bool,
+func selectShell(awsCfg aws.Config, canLaunch bool,
 	instanceId string) (*spot.LaunchEc2SpotResult, error) {
 
 	launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg,
@@ -471,103 +477,17 @@ func selectOrLaunch(awsCfg aws.Config, canLaunch bool,
 		return nil, fmt.Errorf("Could not find spotsh instance w/ id %v",
 			instanceId)
 	}
-	if selectedInstance.LocalKeyFile == "" {
-		return nil, fmt.Errorf("Could not find local ssh key for instance w/ id %v",
-			selectedInstance.InstanceId)
-	}
-
 	return selectedInstance, nil
 }
 
 func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
-	selectedInstance, err := selectOrLaunchWithArgs(awsCfg, "spotsh ssh", canLaunch,
-		&args)
+	dest, args, err := prepareDestination(awsCfg, "spotsh ssh", canLaunch, args)
 	if err != nil {
 		return err
 	}
-	if err := ensureEC2SSHReady(awsCfg, selectedInstance); err != nil {
-		return err
-	}
-	if err := ssh.Exec(ec2SSHDestination(selectedInstance), args, os.Stderr); err != nil {
+	if err := ssh.Exec(dest, args, os.Stderr); err != nil {
 		return fmt.Errorf("failed to exec ssh: %w", err)
 	}
-	return nil
-}
-
-func ensureEC2SSHReady(awsCfg aws.Config, selectedInstance *spot.LaunchEc2SpotResult) error {
-	var checkFirewall bool
-
-	err := testSsh(selectedInstance, &checkFirewall)
-	if err != nil {
-		if checkFirewall {
-			fmt.Fprintf(os.Stderr, "Checking or adding ssh ingress rule for security group id %v...\n",
-				selectedInstance.SgId)
-			ferr := ec2.CheckOrAddSshIngressRule(awsCfg, selectedInstance.SgId)
-			if ferr != nil {
-				return fmt.Errorf("Failed to ssh err:%w ingress_add_err:%v",
-					err, ferr)
-			}
-			err = testSsh(selectedInstance, &checkFirewall)
-		}
-
-		if err != nil {
-			return fmt.Errorf("Failed to open ssh port: %w\n", err)
-		}
-	}
-
-	return nil
-}
-
-func testSsh(selectedInstance *spot.LaunchEc2SpotResult,
-	checkFirewallOut *bool) error {
-
-	var err error
-	var checkFirewall bool
-
-	fmt.Fprintf(os.Stderr, "Testing ssh connectivity to %v... ",
-		selectedInstance.PublicIp)
-
-	for retries := 8; retries >= 0; retries-- {
-		fmt.Fprintf(os.Stderr, ".")
-
-		checkFirewall = false
-		err = testSshOnce(selectedInstance)
-		if err == nil {
-			break
-		}
-
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			// instance booted, but ssh isn't up yet
-		} else if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
-			// instance still booting or firewall doesn't allow us to connect
-			checkFirewall = true
-		} else {
-			// unknown reason; don't bother retrying
-			break
-		}
-
-		time.Sleep(time.Second)
-	}
-
-	*checkFirewallOut = checkFirewall
-
-	if err == nil {
-		fmt.Fprintf(os.Stderr, "ok\n")
-	} else {
-		fmt.Fprintf(os.Stderr, "failed\n")
-	}
-
-	return err
-}
-
-func testSshOnce(selectedInstance *spot.LaunchEc2SpotResult) error {
-	conn, err := net.DialTimeout("tcp",
-		net.JoinHostPort(selectedInstance.PublicIp, "22"), 5*time.Second)
-	if err != nil {
-		return err
-	}
-
-	conn.Close()
 	return nil
 }
 

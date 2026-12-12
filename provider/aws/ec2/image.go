@@ -17,11 +17,10 @@ import (
 	"github.com/mikeb26/spotsh"
 )
 
-const DefaultOperatingSystem = spotsh.AmazonLinux2023
+const DefaultOperatingSystem = spotsh.DefaultOperatingSystem
 
 type imageIdEntry struct {
 	os       spotsh.OperatingSystem
-	desc     string
 	ssmParam string
 	ec2Owner string
 	filters  []types.Filter
@@ -32,55 +31,46 @@ var imageIdTab = []imageIdEntry{
 	spotsh.OsNone: {},
 	spotsh.Ubuntu22_04: {
 		os:       spotsh.Ubuntu22_04,
-		desc:     "Ubuntu 22.04 LTS",
 		ssmParam: "/aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id",
 		user:     "ubuntu",
 	},
 	spotsh.AmazonLinux2: {
 		os:       spotsh.AmazonLinux2,
-		desc:     "Amazon Linux 2",
 		ssmParam: "/aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2",
 		user:     "ec2-user",
 	},
 	spotsh.AmazonLinux2023: {
 		os:       spotsh.AmazonLinux2023,
-		desc:     "Amazon Linux 2023 (standard)",
 		ssmParam: "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64",
 		user:     "ec2-user",
 	},
 	spotsh.AmazonLinux2023Min: {
 		os:       spotsh.AmazonLinux2023Min,
-		desc:     "Amazon Linux 2023 (minimal)",
 		ssmParam: "/aws/service/ami-amazon-linux-latest/al2023-ami-minimal-kernel-default-x86_64",
 		user:     "ec2-user",
 	},
 	spotsh.Debian12: {
 		os:       spotsh.Debian12,
-		desc:     "Debian GNU/Linux 12",
 		ssmParam: "/aws/service/debian/release/12/latest/amd64",
 		user:     "admin",
 	},
 	spotsh.Ubuntu24_04: {
 		os:       spotsh.Ubuntu24_04,
-		desc:     "Ubuntu 24.04 LTS",
 		ssmParam: "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
 		user:     "ubuntu",
 	},
 	spotsh.Debian13: {
 		os:       spotsh.Debian13,
-		desc:     "Debian GNU/Linux 13",
 		ssmParam: "/aws/service/debian/release/13/latest/amd64",
 		user:     "admin",
 	},
 	spotsh.Ubuntu26_04: {
 		os:       spotsh.Ubuntu26_04,
-		desc:     "Ubuntu 26.04 LTS",
 		ssmParam: "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
 		user:     "ubuntu",
 	},
 	spotsh.CentOS9: {
 		os:       spotsh.CentOS9,
-		desc:     "CentOS Stream 9",
 		ec2Owner: "125523088429",
 		filters: []types.Filter{
 			{
@@ -100,7 +90,6 @@ var imageIdTab = []imageIdEntry{
 	},
 	spotsh.CentOS10: {
 		os:       spotsh.CentOS10,
-		desc:     "CentOS Stream 10",
 		ec2Owner: "125523088429",
 		filters: []types.Filter{
 			{
@@ -121,12 +110,7 @@ var imageIdTab = []imageIdEntry{
 }
 
 func GetImageDesc(os spotsh.OperatingSystem) string {
-	idx := uint64(os)
-	if os == spotsh.OsNone || os >= spotsh.OsInvalid {
-		idx = uint64(DefaultOperatingSystem)
-	}
-
-	return imageIdTab[idx].desc
+	return os.Description()
 }
 
 // GetLatestAmi returns the latest AMI ID and default login user for the OS.
@@ -187,7 +171,7 @@ func getLatestAmiIdFromDescribeImages(ctx context.Context, awsCfg aws.Config,
 
 	amiId := getLatestAmiIdFromImages(descOutput.Images)
 	if amiId == "" {
-		return "", fmt.Errorf("Could not find latest ami for %v", idEntry.desc)
+		return "", fmt.Errorf("Could not find latest ami for %v", idEntry.os.Description())
 	}
 
 	return amiId, nil

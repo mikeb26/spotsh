@@ -39,3 +39,16 @@ func TestOsToFromString(t *testing.T) {
 		t.Fatalf("Os.String() invalid test failed")
 	}
 }
+
+func TestOsDescription(t *testing.T) {
+	for _, os := range OsNone.Values() {
+		if os.Description() == "" {
+			t.Errorf("missing description for %s", os)
+		}
+	}
+	for _, os := range []OperatingSystem{OsNone, OsInvalid, OsInvalid + 1} {
+		if got := os.Description(); got != "Amazon Linux 2023 (standard)" {
+			t.Errorf("description for %q = %q, want Amazon Linux 2023 (standard)", os, got)
+		}
+	}
+}

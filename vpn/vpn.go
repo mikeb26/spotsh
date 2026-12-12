@@ -2,27 +2,36 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
+
+// Package vpn configures WireGuard for a shell instance and manages local routing.
 package vpn
 
 import (
+	"bytes"
+	"context"
 	_ "embed"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/mikeb26/spotsh/ssh"
 )
 
+// WireGuardPort is the UDP port both peers listen on.
+// Keep it in sync with VPN_PORT in setupVpnClient.sh and setupVpnServer.sh.
+const WireGuardPort = 26026
+
 const (
-	VpnServerWorkingDir     = "vpn" // $HOME/VpnServerWorkingDir
-	ClientPrivKeyFile       = "wg.private.key"
-	ClientPubKeyFile        = "wg.public.key"
-	ServerPubKeyFile        = "vpn.server.key.public"
-	SetupVpnServerScript    = "setupVpnServer.sh"
-	SetupVpnClientScript    = "setupVpnClient.sh"
-	TeardownVpnClientScript = "teardownVpnClient.sh"
+	vpnServerWorkingDir     = "vpn" // Relative to the remote login directory.
+	clientPrivKeyFile       = "wg.private.key"
+	clientPubKeyFile        = "wg.public.key"
+	serverPubKeyFile        = "vpn.server.key.public"
+	setupVpnServerScript    = "setupVpnServer.sh"
+	setupVpnClientScript    = "setupVpnClient.sh"
+	teardownVpnClientScript = "teardownVpnClient.sh"
 )
 
 //go:embed setupVpnServer.sh
@@ -34,20 +43,18 @@ var setupVpnClientText string
 //go:embed teardownVpnClient.sh
 var teardownVpnClientText string
 
-// Start configures the remote WireGuard server and then installs local VPN routing.
-func Start(configDir, host, user, identityFile string, verbose bool) error {
-	sshArgs := []string{"-i", identityFile, "-o", "StrictHostKeyChecking=no", user + "@" + host}
-	if err := startVpnServer(configDir, sshArgs, verbose); err != nil {
+// Start configures WireGuard over dest and then installs local routing to a
+// WireGuard UDP endpoint in host:port form. The context controls the SSH calls.
+func Start(ctx context.Context, configDir string, dest ssh.Destination, endpoint string, verbose bool) error {
+	if err := startVpnServer(ctx, configDir, dest, verbose); err != nil {
 		return err
 	}
-	return startVpnClient(configDir, host, sshArgs, verbose)
+	return startVpnClient(ctx, configDir, dest, endpoint, verbose)
 }
 
 // SetupClientKeys creates the local WireGuard keys in configDir if they are missing.
 func SetupClientKeys(configDir string) error {
-
-	var keyText string
-	privKeyFile := filepath.Join(configDir, ClientPrivKeyFile)
+	privKeyFile := filepath.Join(configDir, clientPrivKeyFile)
 	_, err := os.Stat(privKeyFile)
 	if err != nil {
 		cmdAndArgs := []string{"wg", "genkey"}
@@ -56,31 +63,26 @@ func SetupClientKeys(configDir string) error {
 			return fmt.Errorf("Failed to generate wg priv key: %w", err)
 		}
 
-		err = ioutil.WriteFile(privKeyFile, []byte(keyText), 0400)
+		err = os.WriteFile(privKeyFile, []byte(keyText), 0400)
 		if err != nil {
 			return fmt.Errorf("Failed to write wg priv key: %w", err)
 		}
 	}
 
-	pubKeyFile := filepath.Join(configDir, ClientPubKeyFile)
+	pubKeyFile := filepath.Join(configDir, clientPubKeyFile)
 	_, err = os.Stat(pubKeyFile)
 	if err != nil {
-		err = nil
-		if len(keyText) == 0 {
-			var keyTextRaw []byte
-			keyTextRaw, err = ioutil.ReadFile(privKeyFile)
-			keyText = string(keyTextRaw)
-		}
+		privateKey, err := os.ReadFile(privKeyFile)
 		if err != nil {
 			return fmt.Errorf("Failed to read wg priv key: %w", err)
 		}
 		cmdAndArgs := []string{"wg", "pubkey"}
-		keyText, err := runLocal(cmdAndArgs, strings.NewReader(keyText))
+		keyText, err := runLocal(cmdAndArgs, bytes.NewReader(privateKey))
 		if err != nil {
 			return fmt.Errorf("Failed to generate wg pub key: %w", err)
 		}
 
-		err = ioutil.WriteFile(pubKeyFile, []byte(keyText), 0444)
+		err = os.WriteFile(pubKeyFile, []byte(keyText), 0444)
 		if err != nil {
 			return fmt.Errorf("Failed to write wg pub key: %w", err)
 		}
@@ -89,29 +91,22 @@ func SetupClientKeys(configDir string) error {
 	return nil
 }
 
-func runRemote(sshArgs []string,
-	cmdAndArgs []string, stdinReader io.Reader) (string, error) {
-
-	cmd := exec.Command("ssh", append(sshArgs, cmdAndArgs...)...)
-	if stdinReader != nil {
-		cmd.Stdin = stdinReader
-	}
+func runRemote(ctx context.Context, dest ssh.Destination, stdin io.Reader, args ...string) (string, error) {
+	cmd := ssh.CommandContext(ctx, dest, args...)
+	cmd.Stdin = stdin
 	output, err := cmd.Output()
 	if err != nil {
-		if exitError, ok := err.(*exec.ExitError); ok {
-			err = fmt.Errorf("%s", exitError.Stderr)
+		if exitError, ok := err.(*exec.ExitError); ok && len(exitError.Stderr) != 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitError.Stderr)))
 		}
 		return "", err
 	}
-
 	return string(output), nil
 }
 
 func runLocal(cmdAndArgs []string, stdinReader io.Reader) (string, error) {
 	cmd := exec.Command(cmdAndArgs[0], cmdAndArgs[1:]...)
-	if stdinReader != nil {
-		cmd.Stdin = stdinReader
-	}
+	cmd.Stdin = stdinReader
 	output, err := cmd.Output()
 	if err != nil {
 		if exitError, ok := err.(*exec.ExitError); ok {
@@ -142,8 +137,8 @@ func vpnScriptArgs(verbose bool, args ...string) []string {
 }
 
 func readClientPubKey(configDir string) (string, error) {
-	pubKeyPath := filepath.Join(configDir, ClientPubKeyFile)
-	fileContentRaw, err := ioutil.ReadFile(pubKeyPath)
+	pubKeyPath := filepath.Join(configDir, clientPubKeyFile)
+	fileContentRaw, err := os.ReadFile(pubKeyPath)
 	if err != nil {
 		return "", err
 	}
@@ -151,10 +146,10 @@ func readClientPubKey(configDir string) (string, error) {
 	return strings.Split(fileContent, "\n")[0], nil
 }
 
-func readServerPubKey(sshArgs []string) (string, error) {
-	serverPubKeyPath := VpnServerWorkingDir + "/" + ServerPubKeyFile
+func readServerPubKey(ctx context.Context, dest ssh.Destination) (string, error) {
+	serverPubKeyPath := vpnServerWorkingDir + "/" + serverPubKeyFile
 	cmdAndArgs := []string{"cat", serverPubKeyPath}
-	serverPubKey, err := runRemote(sshArgs, cmdAndArgs, nil)
+	serverPubKey, err := runRemote(ctx, dest, nil, cmdAndArgs...)
 	if err != nil {
 		return "", fmt.Errorf("Failed to read vpn server public key: %w", err)
 	}
@@ -162,23 +157,22 @@ func readServerPubKey(sshArgs []string) (string, error) {
 	return strings.Split(serverPubKey, "\n")[0], nil
 }
 
-func startVpnServer(configDir string, sshArgs []string, verbose bool) error {
-	fmt.Fprintf(os.Stderr, "Copying vpn setup scripts to spot instance...\n")
+func startVpnServer(ctx context.Context, configDir string, dest ssh.Destination, verbose bool) error {
+	fmt.Fprintln(os.Stderr, "Copying vpn setup script to server...")
 
-	cmdAndArgs := []string{"mkdir", "-p", VpnServerWorkingDir}
-	_, err := runRemote(sshArgs, cmdAndArgs, nil)
+	cmdAndArgs := []string{"mkdir", "-p", vpnServerWorkingDir}
+	_, err := runRemote(ctx, dest, nil, cmdAndArgs...)
 	if err != nil {
 		return fmt.Errorf("Failed to create vpn working dir: %w", err)
 	}
-	vpnSetupScriptPath := VpnServerWorkingDir + "/" + SetupVpnServerScript
+	vpnSetupScriptPath := vpnServerWorkingDir + "/" + setupVpnServerScript
 	cmdAndArgs = []string{"cat", ">" + vpnSetupScriptPath}
-	_, err = runRemote(sshArgs, cmdAndArgs,
-		strings.NewReader(setupVpnServerText))
+	_, err = runRemote(ctx, dest, strings.NewReader(setupVpnServerText), cmdAndArgs...)
 	if err != nil {
 		return fmt.Errorf("Failed to copy vpn server setup script: %w", err)
 	}
 	cmdAndArgs = []string{"chmod", "755", vpnSetupScriptPath}
-	_, err = runRemote(sshArgs, cmdAndArgs, nil)
+	_, err = runRemote(ctx, dest, nil, cmdAndArgs...)
 	if err != nil {
 		return fmt.Errorf("Failed to set vpn server setup permissions: %w", err)
 	}
@@ -189,9 +183,9 @@ func startVpnServer(configDir string, sshArgs []string, verbose bool) error {
 
 	fmt.Fprintf(os.Stderr, "Starting vpn server...\n")
 
-	cmdAndArgs = []string{"cd " + VpnServerWorkingDir + ";", "./" + SetupVpnServerScript}
-	cmdAndArgs = append(cmdAndArgs, vpnScriptArgs(verbose, clientPubKey, ServerPubKeyFile)...)
-	err = runVpnCommand(exec.Command("ssh", append(sshArgs, cmdAndArgs...)...), verbose)
+	cmdAndArgs = []string{"cd " + vpnServerWorkingDir + ";", "./" + setupVpnServerScript}
+	cmdAndArgs = append(cmdAndArgs, vpnScriptArgs(verbose, clientPubKey, serverPubKeyFile)...)
+	err = runVpnCommand(ssh.CommandContext(ctx, dest, cmdAndArgs...), verbose)
 	if err != nil {
 		return fmt.Errorf("Failed to start vpn server: %w", err)
 	}
@@ -199,30 +193,30 @@ func startVpnServer(configDir string, sshArgs []string, verbose bool) error {
 	return nil
 }
 
-func startVpnClient(configDir, host string, sshArgs []string, verbose bool) error {
+func startVpnClient(ctx context.Context, configDir string, dest ssh.Destination, endpoint string, verbose bool) error {
 
-	tempDir, err := ioutil.TempDir("", "spotsh.vpn.*")
+	tempDir, err := os.MkdirTemp("", "spotsh.vpn.*")
 	if err != nil {
 		return fmt.Errorf("Failed to create tempdir while setting up vpn client:%w",
 			err)
 	}
 	defer os.RemoveAll(tempDir)
 
-	vpnSetupScriptPath := filepath.Join(tempDir, SetupVpnClientScript)
-	err = ioutil.WriteFile(vpnSetupScriptPath, []byte(setupVpnClientText), 0755)
+	vpnSetupScriptPath := filepath.Join(tempDir, setupVpnClientScript)
+	err = os.WriteFile(vpnSetupScriptPath, []byte(setupVpnClientText), 0755)
 	if err != nil {
 		return fmt.Errorf("Failed to copy vpn client setup script: %w", err)
 	}
 
-	serverPubKey, err := readServerPubKey(sshArgs)
+	serverPubKey, err := readServerPubKey(ctx, dest)
 	if err != nil {
 		return err
 	}
-	clientPrivKeyFilePath := filepath.Join(configDir, ClientPrivKeyFile)
+	clientPrivKeyFilePath := filepath.Join(configDir, clientPrivKeyFile)
 
 	fmt.Fprintf(os.Stderr, "Starting vpn client...\n")
 
-	cmdAndArgs := vpnScriptArgs(verbose, serverPubKey, host, clientPrivKeyFilePath)
+	cmdAndArgs := vpnScriptArgs(verbose, serverPubKey, endpoint, clientPrivKeyFilePath)
 	err = runVpnCommand(exec.Command(vpnSetupScriptPath, cmdAndArgs...), verbose)
 	if err != nil {
 		return fmt.Errorf("Failed to start vpn client: %w", err)
@@ -234,15 +228,15 @@ func startVpnClient(configDir, host string, sshArgs []string, verbose bool) erro
 // Stop restores local routing and removes the local WireGuard interface.
 func Stop(verbose bool) error {
 
-	tempDir, err := ioutil.TempDir("", "spotsh.vpn.*")
+	tempDir, err := os.MkdirTemp("", "spotsh.vpn.*")
 	if err != nil {
 		return fmt.Errorf("Failed to create tempdir while setting up vpn client:%w",
 			err)
 	}
 	defer os.RemoveAll(tempDir)
 
-	vpnTeardownScriptPath := filepath.Join(tempDir, TeardownVpnClientScript)
-	err = ioutil.WriteFile(vpnTeardownScriptPath, []byte(teardownVpnClientText),
+	vpnTeardownScriptPath := filepath.Join(tempDir, teardownVpnClientScript)
+	err = os.WriteFile(vpnTeardownScriptPath, []byte(teardownVpnClientText),
 		0755)
 	if err != nil {
 		return fmt.Errorf("Failed to copy vpn teardown script: %w", err)

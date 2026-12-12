@@ -9,7 +9,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,7 +101,8 @@ func startVpn(awsCfg aws.Config, selectedResult *spot.LaunchEc2SpotResult, verbo
 	if err != nil {
 		return fmt.Errorf("Failed to find vpn client key: %w", err)
 	}
-	if err := vpn.Start(configDir, selectedResult.PublicIp, selectedResult.User, selectedResult.LocalKeyFile, verbose); err != nil {
+	endpoint := net.JoinHostPort(selectedResult.PublicIp, strconv.Itoa(vpn.WireGuardPort))
+	if err := vpn.Start(context.Background(), configDir, ec2SSHDestination(selectedResult), endpoint, verbose); err != nil {
 		return err
 	}
 

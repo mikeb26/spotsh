@@ -8,20 +8,23 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mikeb26/spotsh/ssh"
 )
 
-// The shell scripts run with a completely mocked PATH: these tests never invoke
-// sudo, WireGuard, network commands, SSH, or AWS on the host.
-func vpnScriptTest(t *testing.T, script string, args []string, scenario string) (string, string, error) {
+var testWireGuardEndpoint = "192.0.2.5:" + strconv.Itoa(WireGuardPort)
+
+// The shell scripts run with a mocked PATH and never invoke the host's sudo,
+// WireGuard, or network commands.
+func mockVpnCommands(t *testing.T, dir string) string {
 	t.Helper()
-	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(dir, "calls")
 	mocks := map[string]string{
 		"sudo": `#!/bin/bash
 if [[ "$1" == "-v" ]]; then
@@ -52,6 +55,8 @@ if [[ "$SCENARIO" == server-fail && "$*" == "addr replace "* ]]; then exit 1; fi
 if [[ "$1" == show ]]; then echo "wg $1 $2 ${3:-}" >> "$CALL_LOG"; else echo "wg $1 $2" >> "$CALL_LOG"; fi
 if [[ "$1" == pubkey || "$1" == show && "$3" == public-key ]]; then echo test-public-key; fi
 if [[ "$1" == genkey ]]; then echo test-private-key; fi
+if [[ "$1 $2 $3" == "set wg0 listen-port" ]]; then echo "wg listen-port $4" >> "$CALL_LOG"; fi
+if [[ "$1 $2 $3" == "set wg0 peer" ]]; then echo "wg endpoint $8" >> "$CALL_LOG"; fi
 if [[ "$1" == show && "$3" == fwmark ]]; then
     if [[ "$SCENARIO" == foreign ]]; then echo off; else echo 0x4d2; fi
 fi
@@ -72,20 +77,30 @@ echo "iptables $*" >> "$CALL_LOG"
 			t.Fatal(err)
 		}
 	}
+	return bin
+}
+
+func vpnScriptTest(t *testing.T, script string, args []string, scenario string) (string, string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	bin := mockVpnCommands(t, dir)
+	log := filepath.Join(dir, "calls")
 	path, err := filepath.Abs(script)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/bash", append([]string{path}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+bin+":/usr/bin:/bin", "CALL_LOG="+log, "SCENARIO="+scenario, "SSH_CLIENT=192.0.2.1 12345 22")
+	const clientPort = 12345
+	sshClient := "SSH_CLIENT=192.0.2.1 " + strconv.Itoa(clientPort) + " " + strconv.Itoa(ssh.DefaultPort)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":/usr/bin:/bin", "CALL_LOG="+log, "SCENARIO="+scenario, sshClient)
 	out, err := cmd.CombinedOutput()
 	calls, _ := os.ReadFile(log)
 	return string(out), string(calls), err
 }
 
 func TestVpnClientSetup(t *testing.T) {
-	args := []string{"test-server-public-key", "192.0.2.5", "private-key-file"}
+	args := []string{"test-server-public-key", testWireGuardEndpoint, "private-key-file"}
 	for _, tt := range []struct {
 		name, scenario, output string
 		fail                   bool
@@ -124,7 +139,7 @@ func TestVpnClientSetup(t *testing.T) {
 }
 
 func TestVpnScriptVerbosity(t *testing.T) {
-	clientArgs := []string{"test-server-public-key", "192.0.2.5", "private-key-file"}
+	clientArgs := []string{"test-server-public-key", testWireGuardEndpoint, "private-key-file"}
 	for _, tt := range []struct {
 		script, scenario, progress, failure string
 		args                                []string
@@ -142,6 +157,12 @@ func TestVpnScriptVerbosity(t *testing.T) {
 			verbose, verboseCalls, verboseErr := vpnScriptTest(t, tt.script, vpnScriptArgs(true, tt.args...), tt.scenario)
 			if (quietErr != nil) != (tt.failure != "") || (verboseErr != nil) != (tt.failure != "") {
 				t.Fatalf("quiet err=%v verbose err=%v; outputs: %s / %s", quietErr, verboseErr, quiet, verbose)
+			}
+			if tt.scenario == "success" {
+				want := "wg listen-port " + strconv.Itoa(WireGuardPort) + "\n"
+				if !strings.Contains(quietCalls, want) || !strings.Contains(verboseCalls, want) {
+					t.Errorf("%s must configure WireGuardPort %d in both modes", tt.script, WireGuardPort)
+				}
 			}
 			if strings.Contains(quiet, tt.progress) || !strings.Contains(verbose, tt.progress) {
 				t.Fatalf("progress: quiet=%q verbose=%q", quiet, verbose)

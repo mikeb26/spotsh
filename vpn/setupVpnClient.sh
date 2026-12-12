@@ -15,15 +15,16 @@ verbose() {
 
 if [ "$#" -ne 3 ] || [ -z "${1:-}" ] || [ -z "${2:-}" ] || [ -z "${3:-}" ]
 then
-    printf "Usage:\n\tsetupVpnClient.sh [-v] <serverPubKey> <serverPubIp> <clientPrivKeyFile>\n" 1>&2
+    printf "Usage:\n\tsetupVpnClient.sh [-v] <serverPubKey> <serverEndpoint> <clientPrivKeyFile>\n" 1>&2
     exit 1
 fi
 
 SERVER_PUB_KEY=$1
-SERVER_PUB_IP=$2
+SERVER_ENDPOINT=$2
 CLIENT_PRIV_KEY_FILE=$3
 SERVER_VPN_IP=10.226.0.1
 CLIENT_VPN_IP=10.226.0.2
+# Keep VPN_PORT in sync with WireGuardPort in vpn.go and VPN_PORT in setupVpnServer.sh.
 VPN_PORT=26026
 
 verbose 'VPN client: checking existing interface (sudo may request your password)...\n'
@@ -60,13 +61,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'status=$?; if [ "$status" -ne 0 ]; then cleanup; fi' EXIT
 
-verbose 'VPN client: creating wg0 and configuring peer (UDP/%s)...\n' "$VPN_PORT"
+verbose 'VPN client: creating wg0 and configuring peer (%s)...\n' "$SERVER_ENDPOINT"
 sudo ip link add dev wg0 type wireguard
 created_link=1
 sudo ip addr add "$CLIENT_VPN_IP/24" dev wg0
 sudo wg set wg0 private-key "$CLIENT_PRIV_KEY_FILE"
 sudo wg set wg0 listen-port "$VPN_PORT"
-sudo wg set wg0 peer "$SERVER_PUB_KEY" allowed-ips 0.0.0.0/0 endpoint "$SERVER_PUB_IP:$VPN_PORT" persistent-keepalive 25
+sudo wg set wg0 peer "$SERVER_PUB_KEY" allowed-ips 0.0.0.0/0 endpoint "$SERVER_ENDPOINT" persistent-keepalive 25
 sudo wg set wg0 fwmark 1234
 sudo ip link set wg0 up
 
@@ -93,7 +94,7 @@ if [ "$reachable" -ne 1 ]; then
     if [ "${handshake:-0}" != 0 ]; then
         printf 'VPN client: handshake observed, but server tunnel address did not respond; check server firewall and wg0.\n' >&2
     else
-        printf 'VPN client: no handshake; check UDP/26026 ingress, client/server keys, NAT and the server WireGuard interface.\n' >&2
+        printf 'VPN client: no handshake; check UDP ingress for %s, client/server keys, NAT and the server WireGuard interface.\n' "$SERVER_ENDPOINT" >&2
     fi
     exit 1
 fi

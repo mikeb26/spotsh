@@ -32,6 +32,7 @@ fi
 
 SERVER_VPN_IP=10.226.0.1
 CLIENT_VPN_IP=10.226.0.2
+# Keep VPN_PORT in sync with WireGuardPort in vpn.go and VPN_PORT in setupVpnClient.sh.
 VPN_PORT=26026
 WG0="wg0"
 SERVER_PRIV_KEY_FILE="vpn.server.key.private"

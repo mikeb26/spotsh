@@ -32,7 +32,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, and VPN tests mock network, sudo, and AWS operations).
   - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
-  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline|Instance(Discovery|Incomplete|State)Offline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).
 
 - Full test suite (requires AWS credentials + may create resources):

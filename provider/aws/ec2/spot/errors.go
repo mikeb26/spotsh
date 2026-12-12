@@ -7,6 +7,8 @@ package spot
 import "errors"
 
 var (
-	errNoEC2Region   = errors.New("no EC2 region configured, specify a region or set a default")
-	errAllEC2Regions = errors.New(`expected a single EC2 region, got "all"`)
+	errInstanceNotFound  = errors.New("managed instance not found")
+	errMissingInstanceID = errors.New("missing EC2 instance ID")
+	errNoEC2Region       = errors.New("no EC2 region configured, specify a region or set a default")
+	errAllEC2Regions     = errors.New(`expected a single EC2 region, got "all"`)
 )

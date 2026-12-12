@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package awstest
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 )
 
-func loadAWSConfigOrSkip(t *testing.T) awssdk.Config {
+func LoadConfigOrSkip(t *testing.T) awssdk.Config {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	iaws "github.com/mikeb26/spotsh/aws"
+	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 )
 
 // The shell scripts run with a completely mocked PATH: these tests never invoke
@@ -250,7 +250,7 @@ func TestVpnTagUpdateHonorsContext(t *testing.T) {
 	}), HTTPClient: cancellingHTTPClient{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	err := iaws.UpdateTagContext(ctx, cfg, "i-test", "test", "true")
+	err := spot.UpdateTagContext(ctx, cfg, "i-test", "test", "true")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded, got %v", err)
 	}

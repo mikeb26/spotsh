@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package ec2
 
 import (
 	"net"
@@ -12,6 +12,8 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
+	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
 )
 
 func TestSshPermissionCoversIP(t *testing.T) {
@@ -169,10 +171,10 @@ func TestVpnPermissionCoversIP(t *testing.T) {
 }
 
 func TestGetDefaultSecurityGroupId(t *testing.T) {
-	awsCfg := loadAWSConfigOrSkip(t)
+	awsCfg := awstest.LoadConfigOrSkip(t)
 
 	ec2Client := ec2.NewFromConfig(awsCfg)
-	sgId, err := getDefaultSecurityGroupId(awsCfg, ec2Client)
+	sgId, err := GetDefaultSecurityGroupIdWithClient(ec2Client)
 	if err != nil {
 		t.Fatalf("failed to get default security group id: %v", err)
 	}
@@ -183,7 +185,7 @@ func TestGetDefaultSecurityGroupId(t *testing.T) {
 }
 
 func TestLookupVpcSecurityGroups(t *testing.T) {
-	awsCfg := loadAWSConfigOrSkip(t)
+	awsCfg := awstest.LoadConfigOrSkip(t)
 
 	result, err := LookupVpcSecurityGroups(awsCfg)
 	if err != nil {

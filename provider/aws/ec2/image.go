@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package ec2
 
 import (
 	"context"
@@ -16,6 +16,8 @@ import (
 
 	"github.com/mikeb26/spotsh"
 )
+
+const DefaultOperatingSystem = spotsh.AmazonLinux2023
 
 type imageIdEntry struct {
 	os       spotsh.OperatingSystem
@@ -210,7 +212,7 @@ func getLatestAmiIdFromImages(images []types.Image) string {
 	return latestAmiId
 }
 
-func getRootVolName(ctx context.Context, ec2Client *ec2.Client,
+func GetRootVolName(ctx context.Context, ec2Client *ec2.Client,
 	amiId string) (string, error) {
 
 	dryRun := false
@@ -232,7 +234,7 @@ func getRootVolName(ctx context.Context, ec2Client *ec2.Client,
 	return *descOutput.Images[0].RootDeviceName, nil
 }
 
-func getAmiIdFromName(awsCfg aws.Config, ec2Client *ec2.Client,
+func GetAmiIdFromName(awsCfg aws.Config, ec2Client *ec2.Client,
 	amiName string) (string, error) {
 
 	lookupImagesResult, err := lookupImagesCommon(awsCfg, ec2Client)
@@ -257,7 +259,7 @@ func GetAmiUser(awsCfg aws.Config, amiId string, amiName string) (string, error)
 		}
 
 		var err error
-		amiId, err = getAmiIdFromName(awsCfg, ec2Client, amiName)
+		amiId, err = GetAmiIdFromName(awsCfg, ec2Client, amiName)
 		if err != nil {
 			return "", err
 		}

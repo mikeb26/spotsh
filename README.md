@@ -335,8 +335,8 @@ Safe local validation that does not call AWS APIs:
 go test . ./cmd/spotsh
 ```
 
-The broader test targets include AWS integration tests under `./aws`. They may
-query or modify real AWS resources, including EC2 key pairs, VPC/security group
+The broader test targets include AWS integration tests under `./provider/aws/ec2`.
+They may query or modify real AWS resources, including EC2 key pairs, VPC/security group
 rules, SSM parameters, Spot instances, and AMIs. Do not run the full suite unless
 you have AWS credentials configured and understand the possible cost and side
 effects.

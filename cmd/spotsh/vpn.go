@@ -19,7 +19,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/mikeb26/spotsh"
-	iaws "github.com/mikeb26/spotsh/aws"
+	"github.com/mikeb26/spotsh/provider/aws/ec2"
+	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 )
 
 const (
@@ -70,7 +71,7 @@ func vpnMain(awsCfg aws.Config, args []string) error {
 	if action == "start" {
 		fmt.Fprintf(os.Stderr, "Checking or adding WireGuard UDP ingress rule for security group id %v...\n",
 			selectedResult.SgId)
-		err = iaws.CheckOrAddVpnIngressRule(awsCfg, selectedResult.SgId)
+		err = ec2.CheckOrAddVpnIngressRule(awsCfg, selectedResult.SgId)
 		if err != nil {
 			return fmt.Errorf("Failed to add WireGuard ingress rule: %w", err)
 		}
@@ -164,7 +165,7 @@ func setupVpnClientKey(awsCfg aws.Config, args []string,
 	return nil
 }
 
-func runRemote(selectedResult *iaws.LaunchEc2SpotResult,
+func runRemote(selectedResult *spot.LaunchEc2SpotResult,
 	cmdAndArgs []string, stdinReader io.Reader) (string, error) {
 
 	sshArgs := []string{"-i", selectedResult.LocalKeyFile, "-o",
@@ -234,7 +235,7 @@ func readClientPubKey() (string, error) {
 	return strings.Split(fileContent, "\n")[0], nil
 }
 
-func readServerPubKey(selectedResult *iaws.LaunchEc2SpotResult) (string, error) {
+func readServerPubKey(selectedResult *spot.LaunchEc2SpotResult) (string, error) {
 	serverPubKeyPath := VpnServerWorkingDir + "/" + ServerPubKeyFile
 	cmdAndArgs := []string{"cat", serverPubKeyPath}
 	serverPubKey, err := runRemote(selectedResult, cmdAndArgs, nil)
@@ -245,7 +246,7 @@ func readServerPubKey(selectedResult *iaws.LaunchEc2SpotResult) (string, error) 
 	return strings.Split(serverPubKey, "\n")[0], nil
 }
 
-func startVpnServer(selectedResult *iaws.LaunchEc2SpotResult, verbose bool) error {
+func startVpnServer(selectedResult *spot.LaunchEc2SpotResult, verbose bool) error {
 	fmt.Fprintf(os.Stderr, "Copying vpn setup scripts to spot instance...\n")
 
 	cmdAndArgs := []string{"mkdir", "-p", VpnServerWorkingDir}
@@ -286,7 +287,7 @@ func startVpnServer(selectedResult *iaws.LaunchEc2SpotResult, verbose bool) erro
 }
 
 func startVpnClient(awsCfg aws.Config,
-	selectedResult *iaws.LaunchEc2SpotResult, verbose bool) error {
+	selectedResult *spot.LaunchEc2SpotResult, verbose bool) error {
 
 	tempDir, err := ioutil.TempDir("", "spotsh.vpn.*")
 	if err != nil {
@@ -360,7 +361,7 @@ func teardownVpnClient(verbose bool) error {
 	return nil
 }
 
-func stopVpnClient(awsCfg aws.Config, selectedResult *iaws.LaunchEc2SpotResult) error {
+func stopVpnClient(awsCfg aws.Config, selectedResult *spot.LaunchEc2SpotResult) error {
 	if err := teardownVpnClient(false); err != nil {
 		return err
 	}
@@ -370,12 +371,12 @@ func stopVpnClient(awsCfg aws.Config, selectedResult *iaws.LaunchEc2SpotResult) 
 	return nil
 }
 
-func updateVpnTag(awsCfg aws.Config, selectedResult *iaws.LaunchEc2SpotResult, value string, verbose bool) error {
+func updateVpnTag(awsCfg aws.Config, selectedResult *spot.LaunchEc2SpotResult, value string, verbose bool) error {
 	if verbose {
 		fmt.Fprintf(os.Stderr, "Updating instance VPN tag to %s (timeout %s)...\n", value, vpnTagTimeout)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), vpnTagTimeout)
 	defer cancel()
-	return iaws.UpdateTagContext(ctx, awsCfg, selectedResult.InstanceId,
-		iaws.DefaultTagPrefix+"."+iaws.VpnTagSuffix, value)
+	return spot.UpdateTagContext(ctx, awsCfg, selectedResult.InstanceId,
+		ec2.DefaultTagPrefix+"."+ec2.VpnTagSuffix, value)
 }

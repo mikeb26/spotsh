@@ -27,7 +27,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
-	iaws "github.com/mikeb26/spotsh/aws"
+	"github.com/mikeb26/spotsh/provider/aws/ec2"
+	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 )
 
 type Prefs struct {
@@ -101,8 +102,8 @@ func infoMain(awsCfg aws.Config, args []string) error {
 	}
 
 	if instances {
-		launchResults, err := iaws.LookupEc2Spot(context.Background(), awsCfg,
-			iaws.DefaultTagPrefix)
+		launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg,
+			ec2.DefaultTagPrefix)
 		if err != nil {
 			return fmt.Errorf("Failed to lookup instance: %w", err)
 		}
@@ -130,7 +131,7 @@ func infoMain(awsCfg aws.Config, args []string) error {
 	}
 
 	if vpcs {
-		vpcSgResults, err := iaws.LookupVpcSecurityGroups(awsCfg)
+		vpcSgResults, err := ec2.LookupVpcSecurityGroups(awsCfg)
 		if err != nil {
 			return fmt.Errorf("Failed to lookup security groups: %w", err)
 		}
@@ -153,7 +154,7 @@ func infoMain(awsCfg aws.Config, args []string) error {
 	}
 
 	if keys {
-		keyResults, err := iaws.LookupKeys(awsCfg)
+		keyResults, err := ec2.LookupKeys(awsCfg)
 		if err != nil {
 			return fmt.Errorf("Failed to lookup keys: %w", err)
 		}
@@ -171,7 +172,7 @@ func infoMain(awsCfg aws.Config, args []string) error {
 	}
 
 	if images {
-		imageResults, err := iaws.LookupImages(awsCfg)
+		imageResults, err := ec2.LookupImages(awsCfg)
 		if err != nil {
 			return fmt.Errorf("Failed to lookup images: %w", err)
 		}
@@ -235,7 +236,7 @@ func launchMain(awsCfg aws.Config, args []string) error {
 			return fmt.Errorf("--os is mutually exclusive with --ami or --ami-name; choose one only")
 		}
 		if launchArgs.User == "" {
-			amiUser, err := iaws.GetAmiUser(awsCfg, launchArgs.AmiId,
+			amiUser, err := ec2.GetAmiUser(awsCfg, launchArgs.AmiId,
 				launchArgs.AmiName)
 			if err == nil && amiUser != "" {
 				launchArgs.User = amiUser
@@ -262,7 +263,7 @@ func launchMain(awsCfg aws.Config, args []string) error {
 	}
 
 	ctx := context.Background()
-	launchResult, err := iaws.LaunchEc2Spot(ctx, awsCfg, launchArgs)
+	launchResult, err := spot.LaunchEc2Spot(ctx, awsCfg, launchArgs)
 	if err != nil {
 		return err
 	}
@@ -330,8 +331,8 @@ func terminateMain(awsCfg aws.Config, args []string) error {
 		return err
 	}
 
-	needVpnTeardown, err := iaws.GetTagValue(awsCfg, selectedInstance.InstanceId,
-		iaws.DefaultTagPrefix+"."+iaws.VpnTagSuffix)
+	needVpnTeardown, err := spot.GetTagValue(awsCfg, selectedInstance.InstanceId,
+		ec2.DefaultTagPrefix+"."+ec2.VpnTagSuffix)
 	if err != nil {
 		return fmt.Errorf("Failed to get vpn tag value: %w", err)
 	}
@@ -342,7 +343,7 @@ func terminateMain(awsCfg aws.Config, args []string) error {
 		}
 	}
 
-	return iaws.TerminateInstance(awsCfg, selectedInstance.InstanceId)
+	return spot.TerminateInstance(awsCfg, selectedInstance.InstanceId)
 }
 
 func sshMain(awsCfg aws.Config, args []string) error {
@@ -350,7 +351,7 @@ func sshMain(awsCfg aws.Config, args []string) error {
 }
 
 func getCommonSshArgs(cmd string,
-	selectedInstance *iaws.LaunchEc2SpotResult) []string {
+	selectedInstance *spot.LaunchEc2SpotResult) []string {
 
 	return []string{cmd, "-i", selectedInstance.LocalKeyFile, "-o",
 		"StrictHostKeyChecking=no", "-o", "ConnectTimeout=5", "-o",
@@ -406,7 +407,7 @@ func imageMain(awsCfg aws.Config, args []string) error {
 		return err
 	}
 
-	amiId, err := iaws.CreateImage(awsCfg, selectedInstance.InstanceId, name,
+	amiId, err := ec2.CreateImage(awsCfg, selectedInstance.InstanceId, name,
 		desc)
 	if err != nil {
 		return fmt.Errorf("Failed to create AMI: %w", err)
@@ -419,7 +420,7 @@ func imageMain(awsCfg aws.Config, args []string) error {
 }
 
 func selectOrLaunchWithArgs(awsCfg aws.Config, cmdName string, canLaunch bool,
-	args *[]string) (*iaws.LaunchEc2SpotResult, error) {
+	args *[]string) (*spot.LaunchEc2SpotResult, error) {
 
 	sshOpts := struct {
 		instanceId string
@@ -437,23 +438,23 @@ func selectOrLaunchWithArgs(awsCfg aws.Config, cmdName string, canLaunch bool,
 }
 
 func selectOrLaunch(awsCfg aws.Config, canLaunch bool,
-	instanceId string) (*iaws.LaunchEc2SpotResult, error) {
+	instanceId string) (*spot.LaunchEc2SpotResult, error) {
 
-	launchResults, err := iaws.LookupEc2Spot(context.Background(), awsCfg,
-		iaws.DefaultTagPrefix)
+	launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg,
+		ec2.DefaultTagPrefix)
 	if err == nil && len(launchResults) == 0 {
 		if canLaunch {
 			launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
 			if err != nil {
 				return nil, err
 			}
-			var newLaunchResult iaws.LaunchEc2SpotResult
+			var newLaunchResult spot.LaunchEc2SpotResult
 
 			fmt.Fprintf(os.Stderr, "Launching new spot instance in %v...\n",
 				awsCfg.Region)
 
 			ctx := context.Background()
-			newLaunchResult, err = iaws.LaunchEc2Spot(ctx, awsCfg, launchArgs)
+			newLaunchResult, err = spot.LaunchEc2Spot(ctx, awsCfg, launchArgs)
 			launchResults = append(launchResults, newLaunchResult)
 		} else {
 			err = fmt.Errorf("No spotsh instances running")
@@ -472,7 +473,7 @@ func selectOrLaunch(awsCfg aws.Config, canLaunch bool,
 		return nil, fmt.Errorf("%v", errStr)
 	}
 
-	var selectedInstance *iaws.LaunchEc2SpotResult
+	var selectedInstance *spot.LaunchEc2SpotResult
 	for idx, lr := range launchResults {
 		if instanceId == "" || instanceId == lr.InstanceId {
 			selectedInstance = &launchResults[idx]
@@ -506,7 +507,7 @@ func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
 		if checkFirewall {
 			fmt.Fprintf(os.Stderr, "Checking or adding ssh ingress rule for security group id %v...\n",
 				selectedInstance.SgId)
-			ferr := iaws.CheckOrAddSshIngressRule(awsCfg, selectedInstance.SgId)
+			ferr := ec2.CheckOrAddSshIngressRule(awsCfg, selectedInstance.SgId)
 			if ferr != nil {
 				return fmt.Errorf("Failed to ssh err:%w ingress_add_err:%v",
 					err, ferr)
@@ -522,7 +523,7 @@ func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
 	return execSsh(selectedInstance, args)
 }
 
-func execSsh(selectedInstance *iaws.LaunchEc2SpotResult, args []string) error {
+func execSsh(selectedInstance *spot.LaunchEc2SpotResult, args []string) error {
 	sshArgs := getCommonSshArgs("ssh", selectedInstance)
 	sshArgs = append(sshArgs, selectedInstance.User+"@"+selectedInstance.PublicIp)
 
@@ -540,7 +541,7 @@ func execSsh(selectedInstance *iaws.LaunchEc2SpotResult, args []string) error {
 	return nil
 }
 
-func testSsh(selectedInstance *iaws.LaunchEc2SpotResult,
+func testSsh(selectedInstance *spot.LaunchEc2SpotResult,
 	checkFirewallOut *bool) error {
 
 	var err error
@@ -582,7 +583,7 @@ func testSsh(selectedInstance *iaws.LaunchEc2SpotResult,
 	return err
 }
 
-func testSshOnce(selectedInstance *iaws.LaunchEc2SpotResult) error {
+func testSshOnce(selectedInstance *spot.LaunchEc2SpotResult) error {
 	conn, err := net.DialTimeout("tcp",
 		net.JoinHostPort(selectedInstance.PublicIp, "22"), 5*time.Second)
 	if err != nil {
@@ -647,7 +648,7 @@ func newPrefs() *Prefs {
 	return ret
 }
 
-func newLaunchArgsFromPrefs(awsCfg aws.Config) (*iaws.LaunchEc2SpotArgs, error) {
+func newLaunchArgsFromPrefs(awsCfg aws.Config) (*spot.LaunchEc2SpotArgs, error) {
 	configFilePath, err := getConfigPath()
 	if err != nil {
 		return nil, err
@@ -659,7 +660,7 @@ func newLaunchArgsFromPrefs(awsCfg aws.Config) (*iaws.LaunchEc2SpotArgs, error) 
 		return nil, err
 	}
 
-	launchArgs := &iaws.LaunchEc2SpotArgs{
+	launchArgs := &spot.LaunchEc2SpotArgs{
 		Os:               spotsh.OsFromString(prefs.Os),
 		KeyPair:          prefs.keyPair,
 		SecurityGroupId:  prefs.securityGroup,
@@ -707,7 +708,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 		return err
 	}
 
-	os := iaws.DefaultOperatingSystem
+	os := ec2.DefaultOperatingSystem
 	if prefs.Os != "" {
 		os = spotsh.OsFromString(prefs.Os)
 	}
@@ -715,14 +716,14 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	fmt.Printf("Setting spotsh preferences...\n")
 	// set os pref
 	fmt.Printf("Default operating system: \"%v\" (%v) Change? (Y/N) [N]: ",
-		os, iaws.GetImageDesc(os))
+		os, ec2.GetImageDesc(os))
 	changePref := "N"
 	fmt.Scanf("%s", &changePref)
 	changePref = strings.ToUpper(strings.TrimSpace(changePref))
 	if changePref[0] == 'Y' {
 		fmt.Printf("  Available OS's: \n")
 		for _, osTmp := range os.Values() {
-			fmt.Printf("    \"%v\" (%v)\n", osTmp, iaws.GetImageDesc(osTmp))
+			fmt.Printf("    \"%v\" (%v)\n", osTmp, ec2.GetImageDesc(osTmp))
 		}
 		fmt.Printf("  Enter preferred default operating system: ")
 		newOsStr := ""
@@ -738,7 +739,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	}
 
 	// set itype pref
-	iTypeList := iTypeSlice2String(iaws.DefaultInstanceTypes)
+	iTypeList := iTypeSlice2String(spot.DefaultInstanceTypes)
 	if len(prefs.InstanceTypes) > 0 {
 		iTypeList = iTypeSlice2String(stringSlice2iTypeSlice(prefs.InstanceTypes))
 	}
@@ -757,7 +758,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	}
 
 	// set key pref
-	keyPair := iaws.GetDefaultKeyName(awsCfg)
+	keyPair := ec2.GetDefaultKeyName(awsCfg)
 	if prefs.KeyPairs[awsCfg.Region] != "" {
 		keyPair = prefs.KeyPairs[awsCfg.Region]
 	}
@@ -766,7 +767,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	fmt.Scanf("%s", &changePref)
 	changePref = strings.ToUpper(strings.TrimSpace(changePref))
 	if changePref[0] == 'Y' {
-		existingKeys, err := iaws.LookupKeys(awsCfg)
+		existingKeys, err := ec2.LookupKeys(awsCfg)
 		if err != nil {
 			return err
 		}
@@ -788,7 +789,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	}
 
 	// set security group pref
-	sgId, err := iaws.GetDefaultSecurityGroupId(awsCfg)
+	sgId, err := ec2.GetDefaultSecurityGroupId(awsCfg)
 	if err != nil {
 		sgId = "<none>"
 	}
@@ -800,7 +801,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	fmt.Scanf("%s", &changePref)
 	changePref = strings.ToUpper(strings.TrimSpace(changePref))
 	if changePref[0] == 'Y' {
-		existingSgs, err := iaws.LookupVpcSecurityGroups(awsCfg)
+		existingSgs, err := ec2.LookupVpcSecurityGroups(awsCfg)
 		if err != nil {
 			return err
 		}
@@ -825,7 +826,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	}
 
 	// set max spot price pref
-	spotPrice := iaws.DefaultMaxSpotPrice
+	spotPrice := spot.DefaultMaxSpotPrice
 	if prefs.MaxSpotPrice != "" {
 		spotPrice = prefs.MaxSpotPrice
 	}
@@ -846,7 +847,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	}
 
 	// set root vol size pref
-	rootVolSize := iaws.DefaultRootVolSizeInGiB
+	rootVolSize := spot.DefaultRootVolSizeInGiB
 	if prefs.RootVolSizeInGiB != 0 {
 		rootVolSize = prefs.RootVolSizeInGiB
 	}
@@ -873,7 +874,7 @@ func priceMain(awsCfg aws.Config, args []string) error {
 
 	var allAzs, sortVCPU bool
 	f := flag.NewFlagSet("spotsh price", flag.ContinueOnError)
-	iTypeList := iTypeSlice2String(iaws.DefaultInstanceTypes)
+	iTypeList := iTypeSlice2String(spot.DefaultInstanceTypes)
 	if len(launchArgs.InstanceTypes) > 0 {
 		iTypeList = iTypeSlice2String(launchArgs.InstanceTypes)
 	}
@@ -886,7 +887,7 @@ func priceMain(awsCfg aws.Config, args []string) error {
 	}
 
 	iTypes := string2iTypeSlice(iTypeList)
-	lookupResult, err := iaws.LookupEc2SpotPrices(awsCfg, iTypes)
+	lookupResult, err := spot.LookupEc2SpotPrices(awsCfg, iTypes)
 	if err != nil {
 		return err
 	}
@@ -941,8 +942,8 @@ var spotPriceHeader = spotPriceLine{
 	placementScore: "SCORE",
 }
 
-func newSpotPriceLine(lookupInst *iaws.LookupEc2SpotPriceIType,
-	lookupAz *iaws.LookupEc2SpotPriceAz) spotPriceLine {
+func newSpotPriceLine(lookupInst *spot.LookupEc2SpotPriceIType,
+	lookupAz *spot.LookupEc2SpotPriceAz) spotPriceLine {
 
 	placementScore := "-"
 	if lookupAz.PlacementScore != 0 {

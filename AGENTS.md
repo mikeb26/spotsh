@@ -6,7 +6,8 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 ## Repository layout
 - `.github/ISSUE_TEMPLATE/`: GitHub issue forms for bugs, feature requests, and documentation.
 - `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt`, `version.txt`, and VPN setup/teardown scripts.
-- `aws/`: AWS-facing logic (EC2, SSM, IAM, VPC/SG, pricing).
+- `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
+- `provider/aws/ec2/spot/` handles spot instances and pricing.
 - `types.go`: Shared types (e.g., supported OS list).
 - `.circleci/`: CI build/test/release pipeline.
 
@@ -22,13 +23,13 @@ Common commands:
 - Clean: `make clean`
 
 ## Testing instructions (important: AWS integration tests)
-Most tests under `./aws` are **integration tests** that call real AWS APIs and may create/modify resources.
+The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may create/modify resources.
 
 - Minimal local unit tests only (no AWS calls):
   - `go test . ./cmd/spotsh` (VPN script tests mock network, sudo, and AWS operations).
 
 - Full test suite (requires AWS credentials + may create resources):
-  - `go test ./...` (or `make test`)
+  - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.
 
 Running the full suite may:
 - Create/delete EC2 key pairs.

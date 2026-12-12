@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package ec2
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func getSshRootDir() (string, error) {
 	return filepath.Join(homedir, ".ssh"), nil
 }
 
-func createDefaultKeyPair(ctx context.Context, awsCfg aws.Config,
+func CreateDefaultKeyPair(ctx context.Context, awsCfg aws.Config,
 	ec2Client *ec2.Client) error {
 
 	sshRootDir, err := getSshRootDir()
@@ -88,7 +88,7 @@ func GetLocalDefaultKeyFile(awsCfg aws.Config) (string, error) {
 	return filepath.Join(sshRootDir, keyName), nil
 }
 
-func haveDefaultKeyPair(ctx context.Context, awsCfg aws.Config) (bool, error) {
+func HaveDefaultKeyPair(ctx context.Context, awsCfg aws.Config) (bool, error) {
 	sshRootDir, err := getSshRootDir()
 	if err != nil {
 		return false, err

@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package spot
 
 import (
 	"context"
@@ -23,13 +23,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
+	providerec2 "github.com/mikeb26/spotsh/provider/aws/ec2"
 )
 
 const (
-	DefaultTagPrefix        = "spotsh"
-	UserTagSuffix           = "user"
-	OsTagSuffix             = "os"
-	VpnTagSuffix            = "vpn"
 	DefaultRootVolSizeInGiB = int32(64)
 	DefaultMaxSpotPrice     = "0.08"
 )
@@ -363,8 +360,6 @@ func getVCPUCount(iType types.InstanceType) int {
 	return count
 }
 
-const DefaultOperatingSystem = spotsh.AmazonLinux2023
-
 type LaunchEc2SpotArgs struct {
 	Os               spotsh.OperatingSystem // optional; defaults to AmazonLinux2023
 	AmiId            string                 // optional; overrides Os; defaults to latest ami for specified Os
@@ -422,7 +417,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 	launchResult *LaunchEc2SpotResult) (string, error) {
 
 	if launchArgs.TagPrefix == "" {
-		launchArgs.TagPrefix = DefaultTagPrefix
+		launchArgs.TagPrefix = providerec2.DefaultTagPrefix
 	}
 	launchTemplateName := launchArgs.TagPrefix + "-lt"
 	descInput := &ec2.DescribeLaunchTemplatesInput{
@@ -464,20 +459,20 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 	if launchArgs.KeyPair != "" {
 		keyName = &launchArgs.KeyPair
 	} else {
-		haveDefaultKey, err := haveDefaultKeyPair(ctx, awsCfg)
+		haveDefaultKey, err := providerec2.HaveDefaultKeyPair(ctx, awsCfg)
 		if err != nil {
 			return "", err
 		}
 		if !haveDefaultKey {
-			err = createDefaultKeyPair(ctx, awsCfg, ec2Client)
+			err = providerec2.CreateDefaultKeyPair(ctx, awsCfg, ec2Client)
 			if err != nil {
 				return "", err
 			}
 		}
-		keyPair := GetDefaultKeyName(awsCfg)
+		keyPair := providerec2.GetDefaultKeyName(awsCfg)
 		keyName = &keyPair
 	}
-	keysResult, err := LookupKeys(awsCfg)
+	keysResult, err := providerec2.LookupKeys(awsCfg)
 	if err != nil {
 		return "", err
 	}
@@ -502,16 +497,16 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		if amiId != "" {
 			return "", fmt.Errorf("Ami id and ami name are mutually exclusive; please specify one or the other")
 		}
-		amiId, err = getAmiIdFromName(awsCfg, ec2Client, amiName)
+		amiId, err = providerec2.GetAmiIdFromName(awsCfg, ec2Client, amiName)
 		if err != nil {
 			return "", err
 		}
 	}
 	if amiId == "" {
 		if launchArgs.Os == spotsh.OsNone {
-			launchArgs.Os = DefaultOperatingSystem
+			launchArgs.Os = providerec2.DefaultOperatingSystem
 		}
-		amiId, launchResult.User, err = GetLatestAmi(ctx, awsCfg, launchArgs.Os)
+		amiId, launchResult.User, err = providerec2.GetLatestAmi(ctx, awsCfg, launchArgs.Os)
 		if err != nil {
 			return "", err
 		}
@@ -522,26 +517,26 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 	}
 	sgId := launchArgs.SecurityGroupId
 	if sgId == "" {
-		sgId, err = getDefaultSecurityGroupId(awsCfg, ec2Client)
+		sgId, err = providerec2.GetDefaultSecurityGroupIdWithClient(ec2Client)
 		if err != nil {
 			return "", err
 		}
 	}
 	launchResult.SgId = sgId
-	userTagKey := launchArgs.TagPrefix + "." + UserTagSuffix
+	userTagKey := launchArgs.TagPrefix + "." + providerec2.UserTagSuffix
 	userTagVal := launchResult.User
 	userTag := types.Tag{
 		Key:   &userTagKey,
 		Value: &userTagVal,
 	}
-	osTagKey := launchArgs.TagPrefix + "." + OsTagSuffix
+	osTagKey := launchArgs.TagPrefix + "." + providerec2.OsTagSuffix
 	osTagVal := launchArgs.Os.String()
 	launchResult.Os = launchArgs.Os
 	osTag := types.Tag{
 		Key:   &osTagKey,
 		Value: &osTagVal,
 	}
-	vpnTagKey := launchArgs.TagPrefix + "." + VpnTagSuffix
+	vpnTagKey := launchArgs.TagPrefix + "." + providerec2.VpnTagSuffix
 	vpnTagVal := "false"
 	vpnTag := types.Tag{
 		Key:   &vpnTagKey,
@@ -552,7 +547,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		Tags:         []types.Tag{userTag, osTag, vpnTag},
 	}
 	rootVolSize := launchArgs.RootVolSizeInGiB
-	rootVolName, err := getRootVolName(ctx, ec2Client, amiId)
+	rootVolName, err := providerec2.GetRootVolName(ctx, ec2Client, amiId)
 	if err != nil {
 		return "", err
 	}
@@ -961,7 +956,7 @@ func LookupEc2Spot(ctx context.Context,
 	awsCfgIn aws.Config, tagPrefix string) ([]LaunchEc2SpotResult, error) {
 
 	if tagPrefix == "" {
-		tagPrefix = DefaultTagPrefix
+		tagPrefix = providerec2.DefaultTagPrefix
 	}
 	var err error
 	var regionList []string
@@ -1024,7 +1019,7 @@ func lookupEc2SpotOneRegion(awsCfg aws.Config,
 	if err != nil {
 		return launchResults, err
 	}
-	keysResult, err := LookupKeys(awsCfg)
+	keysResult, err := providerec2.LookupKeys(awsCfg)
 	if err != nil {
 		return launchResults, err
 	}
@@ -1035,8 +1030,8 @@ func lookupEc2SpotOneRegion(awsCfg aws.Config,
 	var foundSpotShTag bool
 	var user string
 	var os string
-	userTagKey := tagPrefix + "." + UserTagSuffix
-	osTagKey := tagPrefix + "." + OsTagSuffix
+	userTagKey := tagPrefix + "." + providerec2.UserTagSuffix
+	osTagKey := tagPrefix + "." + providerec2.OsTagSuffix
 	for _, resv := range descOutput.Reservations {
 		for _, inst := range resv.Instances {
 			if inst.State.Name != types.InstanceStateNameRunning {
@@ -1063,7 +1058,7 @@ func lookupEc2SpotOneRegion(awsCfg aws.Config,
 				}
 			}
 
-			azName, err := getAzNameFromSubnetId(ec2Client, azMap,
+			azName, err := providerec2.GetAzNameFromSubnetId(ec2Client, azMap,
 				*inst.SubnetId)
 			if err != nil {
 				return launchResults, err

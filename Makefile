@@ -7,15 +7,16 @@ build: cmd/spotsh
 cmd/spotsh: FORCE
 	CGO_ENABLED=0 go build -o spotsh cmd/spotsh/*.go
 
-TESTPKGS=github.com/mikeb26/spotsh github.com/mikeb26/spotsh/aws
+TESTPKGS=. ./provider/aws/...
 
+# The EC2 and spot integration tests share the default key pair.
 .PHONY: test
 test:
-	go test $(TESTPKGS)
+	go test -p 1 $(TESTPKGS)
 
 unit-tests.xml: FORCE
 	aws ec2 delete-key-pair --key-name spotsh.$(AWS_REGION_NAME)
-	gotestsum --junitfile unit-tests.xml $(TESTPKGS)
+	gotestsum --junitfile unit-tests.xml -- -p 1 $(TESTPKGS)
 
 vendor: go.mod
 	go mod download

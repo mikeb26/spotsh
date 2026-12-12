@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package ec2
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 func GetDefaultSecurityGroupId(awsCfg aws.Config) (string, error) {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 
-	return getDefaultSecurityGroupId(awsCfg, ec2Client)
+	return GetDefaultSecurityGroupIdWithClient(ec2Client)
 }
 
 func getExternalIP() (string, error) {
@@ -249,8 +249,7 @@ func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
 	return addVpnIngressRule(ctx, host, externalIP, ec2Client, sgId)
 }
 
-func getDefaultSecurityGroupId(awsCfg aws.Config,
-	ec2Client *ec2.Client) (string, error) {
+func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) {
 
 	dryRun := false
 	maxResults := int32(1000)
@@ -485,7 +484,7 @@ func isBetterSubnetCandidate(candidate subnetCandidate,
 	return candidate.availableIpAddressCount > existing.availableIpAddressCount
 }
 
-func getAzNameFromSubnetId(ec2Client *ec2.Client, azMap map[string]string,
+func GetAzNameFromSubnetId(ec2Client *ec2.Client, azMap map[string]string,
 	subnetId string) (string, error) {
 
 	azName, ok := azMap[subnetId]

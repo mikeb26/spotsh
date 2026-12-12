@@ -2,7 +2,7 @@
  *
  * See LICENSE file at the root of this package for license terms
  */
-package aws
+package ec2
 
 import (
 	"context"
@@ -10,19 +10,21 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+
+	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
 )
 
 func TestLookupKeys(t *testing.T) {
 	ctx := context.Background()
-	awsCfg := loadAWSConfigOrSkip(t)
+	awsCfg := awstest.LoadConfigOrSkip(t)
 
-	haveDefaultKey, err := haveDefaultKeyPair(ctx, awsCfg)
+	haveDefaultKey, err := HaveDefaultKeyPair(ctx, awsCfg)
 	if err != nil {
 		t.Fatalf("failed to test for default keypair: %v", err)
 	}
 	if !haveDefaultKey {
 		ec2Client := ec2.NewFromConfig(awsCfg)
-		err = createDefaultKeyPair(ctx, awsCfg, ec2Client)
+		err = CreateDefaultKeyPair(ctx, awsCfg, ec2Client)
 		if err != nil {
 			t.Fatalf("failed to create default keypair: %v", err)
 		}

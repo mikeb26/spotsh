@@ -25,7 +25,8 @@ Available Commands:
 
 By default when command is not specified spotsh will attempt to ssh to
 an existing spot shell instance. If a spot shell instance does not
-exist, it will be created.
+exist, it will be created. The OpenSSH ssh and scp clients are located
+on PATH.
 
 SSHFLAGS:                                       | DEFAULT
   --instance-id <EC2_instance_id>               | existing spotsh

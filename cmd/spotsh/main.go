@@ -29,6 +29,7 @@ import (
 	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
+	"github.com/mikeb26/spotsh/ssh"
 	"github.com/mikeb26/spotsh/vpn"
 )
 
@@ -351,40 +352,26 @@ func sshMain(awsCfg aws.Config, args []string) error {
 	return sshCommon(awsCfg, false, args)
 }
 
-func getCommonSshArgs(cmd string,
-	selectedInstance *spot.LaunchEc2SpotResult) []string {
-
-	return []string{cmd, "-i", selectedInstance.LocalKeyFile, "-o",
-		"StrictHostKeyChecking=no", "-o", "ConnectTimeout=5", "-o",
-		"UserKnownHostsFile=/dev/null"}
-}
-
 func scpMain(awsCfg aws.Config, args []string) error {
-	const SpotHostVar = "{s}"
-
 	selectedInstance, err := selectOrLaunchWithArgs(awsCfg, "spotsh scp", false, &args)
 	if err != nil {
 		return err
 	}
 
-	// replace all instances of {s} in remaining args with user@ip
-	userAtPublicIp := selectedInstance.User + "@" + selectedInstance.PublicIp
-	for idx := range args {
-		args[idx] = strings.ReplaceAll(args[idx], SpotHostVar, userAtPublicIp)
-	}
-
-	scpArgs := getCommonSshArgs("scp", selectedInstance)
-	if len(args) > 0 {
-		scpArgs = append(scpArgs, args...)
-	}
-	fmt.Printf("exec %v\n", scpArgs)
-
-	err = syscall.Exec("/usr/bin/scp", scpArgs, nil)
-	if err != nil {
-		return fmt.Errorf("Failed to scp: %w\n", err)
+	if err := ssh.ExecSCP(ec2SSHDestination(selectedInstance), args, os.Stdout); err != nil {
+		return fmt.Errorf("failed to exec scp: %w", err)
 	}
 
 	return nil
+}
+
+func ec2SSHDestination(instance *spot.LaunchEc2SpotResult) ssh.Destination {
+	return ssh.Destination{
+		Host:         instance.PublicIp,
+		User:         instance.User,
+		IdentityFile: instance.LocalKeyFile,
+		Options:      []string{"StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null"},
+	}
 }
 
 func imageMain(awsCfg aws.Config, args []string) error {
@@ -500,10 +487,19 @@ func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureEC2SSHReady(awsCfg, selectedInstance); err != nil {
+		return err
+	}
+	if err := ssh.Exec(ec2SSHDestination(selectedInstance), args, os.Stderr); err != nil {
+		return fmt.Errorf("failed to exec ssh: %w", err)
+	}
+	return nil
+}
 
+func ensureEC2SSHReady(awsCfg aws.Config, selectedInstance *spot.LaunchEc2SpotResult) error {
 	var checkFirewall bool
 
-	err = testSsh(selectedInstance, &checkFirewall)
+	err := testSsh(selectedInstance, &checkFirewall)
 	if err != nil {
 		if checkFirewall {
 			fmt.Fprintf(os.Stderr, "Checking or adding ssh ingress rule for security group id %v...\n",
@@ -519,24 +515,6 @@ func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
 		if err != nil {
 			return fmt.Errorf("Failed to open ssh port: %w\n", err)
 		}
-	}
-
-	return execSsh(selectedInstance, args)
-}
-
-func execSsh(selectedInstance *spot.LaunchEc2SpotResult, args []string) error {
-	sshArgs := getCommonSshArgs("ssh", selectedInstance)
-	sshArgs = append(sshArgs, selectedInstance.User+"@"+selectedInstance.PublicIp)
-
-	if len(args) > 0 {
-		sshArgs = append(sshArgs, args...)
-	}
-
-	fmt.Fprintf(os.Stderr, "exec %v\n", sshArgs)
-
-	err := syscall.Exec("/usr/bin/ssh", sshArgs, os.Environ())
-	if err != nil {
-		return fmt.Errorf("Failed to exec ssh: %w\n", err)
 	}
 
 	return nil

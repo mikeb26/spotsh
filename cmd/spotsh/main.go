@@ -7,15 +7,12 @@ package main
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -23,10 +20,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/ssh"
@@ -573,31 +571,13 @@ func testSshOnce(selectedInstance *spot.LaunchEc2SpotResult) error {
 	return nil
 }
 
-func getConfigDir() (string, error) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("Could not find user home directory: %w", err)
-	}
-
-	return filepath.Join(homeDir, ".config", "spotsh"), nil
-}
-
-func getConfigPath() (string, error) {
-	configDir, err := getConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(configDir, "prefs.json"), nil
-}
-
 func loadConfigPrefs(awsCfg aws.Config, configFilePath string, prefs *Prefs) error {
-	configContent, err := ioutil.ReadFile(configFilePath)
-	if os.IsNotExist(err) {
+	err := config.ReadJSON(configFilePath, prefs)
+	if errors.Is(err, os.ErrNotExist) {
 		// defaults
 		return nil
 	}
 
-	err = json.Unmarshal(configContent, prefs)
 	if err != nil {
 		return err
 	}
@@ -606,15 +586,6 @@ func loadConfigPrefs(awsCfg aws.Config, configFilePath string, prefs *Prefs) err
 	prefs.securityGroup = prefs.SecurityGroups[awsCfg.Region]
 
 	return nil
-}
-
-func storeConfigPrefs(configFilePath string, prefs *Prefs) error {
-	configContent, err := json.Marshal(prefs)
-	if err != nil {
-		return err
-	}
-
-	return ioutil.WriteFile(configFilePath, configContent, 0600)
 }
 
 func newPrefs() *Prefs {
@@ -628,7 +599,7 @@ func newPrefs() *Prefs {
 }
 
 func newLaunchArgsFromPrefs(awsCfg aws.Config) (*spot.LaunchEc2SpotArgs, error) {
-	configFilePath, err := getConfigPath()
+	configFilePath, err := config.LegacyPath()
 	if err != nil {
 		return nil, err
 	}
@@ -652,14 +623,9 @@ func newLaunchArgsFromPrefs(awsCfg aws.Config) (*spot.LaunchEc2SpotArgs, error) 
 }
 
 func configMain(awsCfg aws.Config, args []string) error {
-	configDir, err := getConfigDir()
+	configDir, err := config.Dir()
 	if err != nil {
 		return err
-	}
-	err = os.MkdirAll(configDir, 0700)
-	if err != nil {
-		return fmt.Errorf("Could not create config directory %v: %w",
-			configDir, err)
 	}
 	err = prefsMain(awsCfg, args)
 	if err != nil {
@@ -676,7 +642,7 @@ func configMain(awsCfg aws.Config, args []string) error {
 }
 
 func prefsMain(awsCfg aws.Config, args []string) error {
-	configFilePath, err := getConfigPath()
+	configFilePath, err := config.LegacyPath()
 	if err != nil {
 		return err
 	}
@@ -687,7 +653,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 		return err
 	}
 
-	os := ec2.DefaultOperatingSystem
+	os := spotsh.DefaultOperatingSystem
 	if prefs.Os != "" {
 		os = spotsh.OsFromString(prefs.Os)
 	}
@@ -695,14 +661,14 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	fmt.Printf("Setting spotsh preferences...\n")
 	// set os pref
 	fmt.Printf("Default operating system: \"%v\" (%v) Change? (Y/N) [N]: ",
-		os, ec2.GetImageDesc(os))
+		os, os.Description())
 	changePref := "N"
 	fmt.Scanf("%s", &changePref)
 	changePref = strings.ToUpper(strings.TrimSpace(changePref))
 	if changePref[0] == 'Y' {
 		fmt.Printf("  Available OS's: \n")
 		for _, osTmp := range os.Values() {
-			fmt.Printf("    \"%v\" (%v)\n", osTmp, ec2.GetImageDesc(osTmp))
+			fmt.Printf("    \"%v\" (%v)\n", osTmp, osTmp.Description())
 		}
 		fmt.Printf("  Enter preferred default operating system: ")
 		newOsStr := ""
@@ -842,7 +808,7 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 		prefs.RootVolSizeInGiB = newRootVolSize
 	}
 
-	return storeConfigPrefs(configFilePath, prefs)
+	return config.File[Prefs]{Path: configFilePath}.Save(*prefs)
 }
 
 func priceMain(awsCfg aws.Config, args []string) error {
@@ -1051,7 +1017,7 @@ func printSpotPriceLine(line spotPriceLine, widths spotPriceColumnWidths) {
 
 func main() {
 	ctx := context.Background()
-	awsCfg, err := config.LoadDefaultConfig(ctx)
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
@@ -1073,7 +1039,7 @@ func main() {
 	args = f.Args()
 
 	if region != awsCfg.Region {
-		awsCfg, err = config.LoadDefaultConfig(ctx, config.WithRegion(region))
+		awsCfg, err = awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			os.Exit(1)

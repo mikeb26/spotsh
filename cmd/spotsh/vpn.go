@@ -15,6 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/vpn"
@@ -94,7 +95,7 @@ func parseVpnArgs(args []string, output io.Writer) (instanceID, action string, v
 }
 
 func startVpn(awsCfg aws.Config, selectedResult *spot.LaunchEc2SpotResult, verbose bool) error {
-	configDir, err := getConfigDir()
+	configDir, err := config.Dir()
 	if err != nil {
 		return fmt.Errorf("Failed to find vpn client key: %w", err)
 	}

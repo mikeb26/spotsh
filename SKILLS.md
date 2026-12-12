@@ -267,7 +267,9 @@ instance types, OS, or key settings.
 spotsh config
 ```
 
-Preferences are stored under `~/.config/spotsh/`.
+On Linux, preferences are stored under `$XDG_CONFIG_HOME/spotsh/` or, by
+default, `~/.config/spotsh/`. On macOS they are under
+`~/Library/Application Support/spotsh/`.
 
 ## Skill: Clean up disposable resources
 

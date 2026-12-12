@@ -136,7 +136,9 @@ Run the interactive configuration helper to set defaults:
 spotsh config
 ```
 
-Preferences are stored under `~/.config/spotsh/`.
+Preferences and WireGuard client keys live in the user's `spotsh` config
+directory. On Linux this is `$XDG_CONFIG_HOME/spotsh/` or, by default,
+`~/.config/spotsh/`. On macOS it is `~/Library/Application Support/spotsh/`.
 
 ## Common workflows
 

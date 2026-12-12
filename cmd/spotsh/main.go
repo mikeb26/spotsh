@@ -29,6 +29,7 @@ import (
 	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
+	"github.com/mikeb26/spotsh/vpn"
 )
 
 type Prefs struct {
@@ -686,7 +687,7 @@ func configMain(awsCfg aws.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	err = setupVpnClientKey(awsCfg, args, configDir)
+	err = vpn.SetupClientKeys(configDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to setup vpn client keys; please install wireguard & re-run config to use spotsh's vpn feature: %v\n",
 			err)

@@ -5,9 +5,10 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 
 ## Repository layout
 - `.github/ISSUE_TEMPLATE/`: GitHub issue forms for bugs, feature requests, and documentation.
-- `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt`, `version.txt`, and VPN setup/teardown scripts.
+- `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt` and `version.txt`.
 - `internal/config/` defines global settings, per-provider file paths, and atomic JSON reads and edits. Use `config.Dir()` for the `spotsh` directory under `os.UserConfigDir()`.
 - `ssh/`: Prepared SSH destinations, direct TCP probes, and local OpenSSH client invocation. Providers with direct connections can call `ssh.Probe` during preparation. Providers using a proxy should skip the probe.
+- `vpn/`: WireGuard key handling, remote setup, local routing and teardown, and embedded scripts.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
 - `provider/aws/ec2/spot/` handles spot instances and pricing.
 - `os.go`: Shared operating system names, descriptions, and default.
@@ -28,7 +29,7 @@ Common commands:
 The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may create/modify resources.
 
 - Minimal local unit tests only (no AWS calls):
-  - `go test ./ssh . ./cmd/spotsh` (the SSH proxy argument test uses local OpenSSH, and VPN script tests mock network, sudo, and AWS operations).
+  - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, and VPN tests mock network, sudo, and AWS operations).
   - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
 
 - Full test suite (requires AWS credentials + may create resources):

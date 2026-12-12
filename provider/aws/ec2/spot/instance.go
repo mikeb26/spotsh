@@ -6,6 +6,7 @@ package spot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -62,6 +63,21 @@ func (inst *instance) State() (spotsh.InstanceState, error) {
 		}
 	}
 	return spotsh.InstanceStateUnknown, nil
+}
+
+func (inst *instance) Suspend(context.Context) error {
+	return fmt.Errorf("suspend EC2 Spot instance %q: one-time Spot requests terminate on interruption: %w", inst.ID(), errors.ErrUnsupported)
+}
+
+func (inst *instance) Resume(context.Context) error {
+	return fmt.Errorf("resume EC2 Spot instance %q: one-time Spot requests terminate on interruption: %w", inst.ID(), errors.ErrUnsupported)
+}
+
+func (inst *instance) Terminate(ctx context.Context) error {
+	if err := terminateInstance(ctx, inst.cfg, string(inst.ID())); err != nil {
+		return fmt.Errorf("terminate EC2 Spot instance %q in %s: %w", inst.ID(), inst.cfg.Region, err)
+	}
+	return nil
 }
 
 // listInstances returns the spotsh-managed instances in the specified region.

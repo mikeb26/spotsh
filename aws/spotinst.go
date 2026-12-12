@@ -511,9 +511,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		if launchArgs.Os == spotsh.OsNone {
 			launchArgs.Os = DefaultOperatingSystem
 		}
-		idx := int(launchArgs.Os)
-		launchResult.User = imageIdTab[idx].user
-		amiId, err = getLatestAmiId(ctx, awsCfg, launchArgs.Os)
+		amiId, launchResult.User, err = GetLatestAmi(ctx, awsCfg, launchArgs.Os)
 		if err != nil {
 			return "", err
 		}

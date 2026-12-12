@@ -37,7 +37,7 @@ func TestSsmParam(t *testing.T) {
 	for idx := int(spotsh.OsNone) + 1; idx < int(spotsh.OsInvalid); idx++ {
 		os := spotsh.OperatingSystem(idx)
 
-		amiId, err := getLatestAmiId(ctx, awsCfg, os)
+		amiId, _, err := GetLatestAmi(ctx, awsCfg, os)
 		if err != nil {
 			t.Fatalf("get latest ami for %v failed: %v", os, err)
 		}

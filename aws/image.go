@@ -127,25 +127,30 @@ func GetImageDesc(os spotsh.OperatingSystem) string {
 	return imageIdTab[idx].desc
 }
 
-func getLatestAmiId(ctx context.Context, awsCfg aws.Config,
-	os spotsh.OperatingSystem) (string, error) {
+// GetLatestAmi returns the latest AMI ID and default login user for the OS.
+func GetLatestAmi(ctx context.Context, awsCfg aws.Config,
+	os spotsh.OperatingSystem) (string, string, error) {
 
 	if os == spotsh.OsNone {
-		return "", fmt.Errorf("Must specify os type to determine latest ami")
+		return "", "", fmt.Errorf("Must specify os type to determine latest ami")
 	}
 	idx := uint64(os)
 	if idx >= uint64(spotsh.OsInvalid) {
-		return "", fmt.Errorf("No such os index %v", idx)
+		return "", "", fmt.Errorf("No such os index %v", idx)
 	}
 	idEntry := &imageIdTab[idx]
-	if idEntry.ssmParam != "" {
-		return getLatestAmiIdFromSsm(ctx, awsCfg, idEntry)
-	}
-	if idEntry.ec2Owner != "" {
-		return getLatestAmiIdFromDescribeImages(ctx, awsCfg, idEntry)
+	var amiId string
+	var err error
+	switch {
+	case idEntry.ssmParam != "":
+		amiId, err = getLatestAmiIdFromSsm(ctx, awsCfg, idEntry)
+	case idEntry.ec2Owner != "":
+		amiId, err = getLatestAmiIdFromDescribeImages(ctx, awsCfg, idEntry)
+	default:
+		err = fmt.Errorf("No latest ami lookup configured for %v", os)
 	}
 
-	return "", fmt.Errorf("No latest ami lookup configured for %v", os)
+	return amiId, idEntry.user, err
 }
 
 func getLatestAmiIdFromSsm(ctx context.Context, awsCfg aws.Config,

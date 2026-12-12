@@ -19,6 +19,13 @@ import (
 
 const DefaultOperatingSystem = spotsh.DefaultOperatingSystem
 
+// Image is an observed AMI and the regional EC2 client used to manage it.
+type Image struct {
+	client      *ec2.Client
+	description types.Image
+	owner       spotsh.ImageOwner
+}
+
 type imageIdEntry struct {
 	os       spotsh.OperatingSystem
 	ssmParam string

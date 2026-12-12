@@ -130,6 +130,9 @@ func TestSpotInstanceDiscoveryOffline(t *testing.T) {
 	if inst, err := p.lookupInstance(ctx, spotTestWest, ""); inst != nil || !errors.Is(err, errMissingInstanceID) {
 		t.Errorf("empty instance lookup = %v, %v, want %v", inst, err, errMissingInstanceID)
 	}
+	if dest, err := (&instance{}).PrepareSSH(ctx); !errors.Is(err, errMissingInstanceID) {
+		t.Errorf("empty instance SSH destination = %v, %v, want %v", dest, err, errMissingInstanceID)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{"DescribeInstances", "DescribeInstances", "DescribeInstances", "DescribeInstances", "DescribeInstances"}

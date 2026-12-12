@@ -24,8 +24,13 @@ func GetDefaultSecurityGroupId(awsCfg aws.Config) (string, error) {
 	return GetDefaultSecurityGroupIdWithClient(ec2Client)
 }
 
-func getExternalIP() (string, error) {
-	resp, err := http.Get("https://api.ipify.org?format=text")
+// ExternalIP looks up the public address used for a caller's ingress rule.
+func ExternalIP(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.ipify.org?format=text", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -199,16 +204,20 @@ func cidrContainsIP(cidr string, ip net.IP) bool {
 }
 
 func CheckOrAddSshIngressRule(awsCfg aws.Config, sgId string) error {
+	ctx := context.Background()
+	externalIP, err := ExternalIP(ctx)
+	if err != nil {
+		return err
+	}
+	return EnsureSSHIngress(ctx, awsCfg, sgId, externalIP)
+}
+
+// EnsureSSHIngress allows TCP port 22 from the given public IP if needed.
+func EnsureSSHIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP string) error {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	host, err := os.Hostname()
 	if err != nil {
 		host = "localhost"
-	}
-
-	ctx := context.Background()
-	externalIP, err := getExternalIP()
-	if err != nil {
-		return err
 	}
 
 	hasRule, err := hasSshIngressRule(ctx, externalIP, ec2Client, sgId)
@@ -233,7 +242,7 @@ func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
 	}
 
 	ctx := context.Background()
-	externalIP, err := getExternalIP()
+	externalIP, err := ExternalIP(ctx)
 	if err != nil {
 		return err
 	}

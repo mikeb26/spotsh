@@ -250,25 +250,28 @@ func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
 }
 
 func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) {
+	return GetDefaultSecurityGroupID(context.Background(), ec2Client)
+}
 
+// GetDefaultSecurityGroupID finds the effective default security group.
+func GetDefaultSecurityGroupID(ctx context.Context, ec2Client *ec2.Client) (string, error) {
 	dryRun := false
 	maxResults := int32(1000)
 	descVpcsInput := &ec2.DescribeVpcsInput{
 		DryRun:     &dryRun,
 		MaxResults: &maxResults,
 	}
-	ctx := context.Background()
 	descVpcsOutput, err := ec2Client.DescribeVpcs(ctx, descVpcsInput)
 	if err != nil {
 		return "", err
 	}
 	var vpcId string
 	for _, vpc := range descVpcsOutput.Vpcs {
-		if !*vpc.IsDefault {
+		if !aws.ToBool(vpc.IsDefault) {
 			continue
 		}
 
-		vpcId = *vpc.VpcId
+		vpcId = aws.ToString(vpc.VpcId)
 		break
 	}
 	if vpcId == "" {
@@ -277,7 +280,7 @@ func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) 
 		}
 		// if there's only 1 VPC then it's the only reasonable choice even
 		// if it is not EC2's notion of 'default VPC'
-		vpcId = *descVpcsOutput.Vpcs[0].VpcId
+		vpcId = aws.ToString(descVpcsOutput.Vpcs[0].VpcId)
 	}
 
 	descSgInput := &ec2.DescribeSecurityGroupsInput{
@@ -293,12 +296,12 @@ func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) 
 	foundDefaultSg := false
 	var sgId string
 	for _, sg := range descSgOutput.SecurityGroups {
-		if *sg.VpcId != vpcId {
+		if aws.ToString(sg.VpcId) != vpcId {
 			continue
 		}
 		numSgInVpc++
-		sgId = *sg.GroupId
-		if *sg.GroupName == "default" {
+		sgId = aws.ToString(sg.GroupId)
+		if aws.ToString(sg.GroupName) == "default" {
 			foundDefaultSg = true
 			break
 		}
@@ -327,7 +330,11 @@ type LookupVpcSgsResult struct {
 }
 
 func LookupVpcSecurityGroups(awsCfg aws.Config) (LookupVpcSgsResult, error) {
+	return LookupVpcSecurityGroupsWithContext(context.Background(), awsCfg)
+}
 
+// LookupVpcSecurityGroupsWithContext lists regional VPCs and their security groups.
+func LookupVpcSecurityGroupsWithContext(ctx context.Context, awsCfg aws.Config) (LookupVpcSgsResult, error) {
 	lookupVpcSgsResult := LookupVpcSgsResult{
 		Vpcs: make(map[string]*LookupVpcSgsVpc),
 	}
@@ -340,15 +347,14 @@ func LookupVpcSecurityGroups(awsCfg aws.Config) (LookupVpcSgsResult, error) {
 		DryRun:     &dryRun,
 		MaxResults: &maxResults,
 	}
-	ctx := context.Background()
 	descVpcsOutput, err := ec2Client.DescribeVpcs(ctx, descVpcsInput)
 	if err != nil {
 		return lookupVpcSgsResult, err
 	}
 	for _, vpc := range descVpcsOutput.Vpcs {
 		vpcResult := &LookupVpcSgsVpc{
-			Id:      *vpc.VpcId,
-			Default: *vpc.IsDefault,
+			Id:      aws.ToString(vpc.VpcId),
+			Default: aws.ToBool(vpc.IsDefault),
 			Sgs:     make(map[string]*LookupVpcSgsSg),
 		}
 		lookupVpcSgsResult.Vpcs[vpcResult.Id] = vpcResult
@@ -363,18 +369,15 @@ func LookupVpcSecurityGroups(awsCfg aws.Config) (LookupVpcSgsResult, error) {
 		return lookupVpcSgsResult, err
 	}
 	for _, sg := range descSgOutput.SecurityGroups {
-		vpc, ok := lookupVpcSgsResult.Vpcs[*sg.VpcId]
+		vpc, ok := lookupVpcSgsResult.Vpcs[aws.ToString(sg.VpcId)]
 		if !ok {
 			// Vpc must have just been created between DescribeVpcs and
 			// DescribeSecurityGroups() calls; skip it
 			continue
 		}
 		sgResult := &LookupVpcSgsSg{
-			Id:   *sg.GroupId,
-			Name: "",
-		}
-		if sg.GroupName != nil {
-			sgResult.Name = *sg.GroupName
+			Id:   aws.ToString(sg.GroupId),
+			Name: aws.ToString(sg.GroupName),
 		}
 		vpc.Sgs[sgResult.Id] = sgResult
 	}

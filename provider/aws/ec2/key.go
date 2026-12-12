@@ -118,6 +118,11 @@ type LookupKeysResult struct {
 }
 
 func LookupKeys(awsCfg aws.Config) (LookupKeysResult, error) {
+	return LookupKeysWithContext(context.Background(), awsCfg)
+}
+
+// LookupKeysWithContext lists regional EC2 keys and matching local files.
+func LookupKeysWithContext(ctx context.Context, awsCfg aws.Config) (LookupKeysResult, error) {
 	lookupKeysResult := LookupKeysResult{
 		Keys: make(map[string]*LookupKeyItem),
 	}
@@ -130,19 +135,21 @@ func LookupKeys(awsCfg aws.Config) (LookupKeysResult, error) {
 		IncludePublicKey: &includePublic,
 	}
 
-	ctx := context.Background()
 	descKeyOutput, err := ec2Client.DescribeKeyPairs(ctx, descKeyInput)
 	if err != nil {
 		return lookupKeysResult, err
 	}
 	for _, keypair := range descKeyOutput.KeyPairs {
-		keyItem := &LookupKeyItem{
-			Id:          *keypair.KeyPairId,
-			Name:        *keypair.KeyName,
-			PublicKey:   *keypair.PublicKey,
-			Fingerprint: *keypair.KeyFingerprint,
+		if err := ctx.Err(); err != nil {
+			return lookupKeysResult, err
 		}
-		keyItem.LocalKeyFile, err = findMatchingKeyFile(keyItem)
+		keyItem := &LookupKeyItem{
+			Id:          aws.ToString(keypair.KeyPairId),
+			Name:        aws.ToString(keypair.KeyName),
+			PublicKey:   aws.ToString(keypair.PublicKey),
+			Fingerprint: aws.ToString(keypair.KeyFingerprint),
+		}
+		keyItem.LocalKeyFile, _ = findMatchingKeyFile(keyItem)
 
 		lookupKeysResult.Keys[keyItem.Id] = keyItem
 	}

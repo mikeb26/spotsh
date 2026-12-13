@@ -48,6 +48,12 @@ type LookupEc2SpotPriceResult struct {
 func LookupEc2SpotPrices(awsCfg aws.Config,
 	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
 
+	return lookupEc2SpotPrices(context.Background(), awsCfg, iTypes)
+}
+
+func lookupEc2SpotPrices(ctx context.Context, awsCfg aws.Config,
+	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
+
 	var err error
 	var regionList []string
 
@@ -85,9 +91,10 @@ func LookupEc2SpotPrices(awsCfg aws.Config,
 
 	var wg errgroup.Group
 	for _, curReg := range regionList {
-		curReg := curReg // https://golang.org/doc/faq#closures_and_goroutines
+		regionalCfg := awsCfg
+		regionalCfg.Region = curReg
 		wg.Go(func() error {
-			return lookupEc2SpotPricesOneRegion(curReg, iTypes, result)
+			return lookupEc2SpotPricesOneRegion(ctx, regionalCfg, iTypes, result)
 		})
 	}
 
@@ -103,15 +110,10 @@ func LookupEc2SpotPrices(awsCfg aws.Config,
 	return result, err
 }
 
-func lookupEc2SpotPricesOneRegion(curReg string, iTypes []types.InstanceType,
-	result *LookupEc2SpotPriceResult) error {
+func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
+	iTypes []types.InstanceType, result *LookupEc2SpotPriceResult) error {
 
-	ctx := context.Background()
-	awsCfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(curReg))
-	if err != nil {
-		return err
-	}
-
+	curReg := awsCfg.Region
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	dryRun := false
 	startTime := time.Date(2199, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -137,6 +139,9 @@ func lookupEc2SpotPricesOneRegion(curReg string, iTypes []types.InstanceType,
 	}
 	placementScores, err := lookupEc2SpotPlacementScores(ctx, ec2Client, curReg,
 		iTypesWithSpotPrices)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err != nil {
 		// Spot placement scores are best-effort. Some regions do not support
 		// GetSpotPlacementScores, and callers should still get spot price output

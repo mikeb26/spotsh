@@ -6,6 +6,9 @@ package spot
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -13,6 +16,34 @@ import (
 
 	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
 )
+
+func TestFleetPriceCancellationOffline(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	spotTestAWS(t, spotTestEast, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Authorization"), "/us-west-2/ec2/") {
+			t.Error("expected pricing request signed for the launch region")
+		}
+		switch action := r.Form.Get("Action"); action {
+		case "DescribeSpotPriceHistory":
+			fmt.Fprint(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet><item><instanceType>c6a.large</instanceType><availabilityZone>us-west-2a</availabilityZone><spotPrice>0.02</spotPrice></item></spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`)
+		case "GetSpotPlacementScores":
+			cancel()
+			<-r.Context().Done()
+		default:
+			t.Errorf("unexpected EC2 action %q", action)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	cfg, err := regionalConfig(ctx, spotTestWest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := &LaunchEc2SpotArgs{InstanceTypes: []types.InstanceType{"c6a.large"}}
+	if overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, args, "sg-test"); overrides != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("launch price lookup = %v, %v, want context.Canceled", overrides, err)
+	}
+}
 
 func TestLaunch(t *testing.T) {
 	ctx := context.Background()

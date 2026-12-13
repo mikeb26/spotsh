@@ -616,7 +616,7 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 	if spotPrice == "" {
 		spotPrice = DefaultMaxSpotPrice
 	}
-	overrides, err := getFleetLaunchTemplateOverrides(ctx, awsCfg, ec2Client,
+	overrides, err := getFleetLaunchTemplateOverrides(ctx, awsCfg,
 		launchArgs, launchResult.SgId)
 	if err != nil {
 		return err
@@ -701,10 +701,10 @@ type fleetLaunchCandidate struct {
 }
 
 func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs,
+	launchArgs *LaunchEc2SpotArgs,
 	sgId string) ([]types.FleetLaunchTemplateOverridesRequest, error) {
 
-	spotPriceResult, err := LookupEc2SpotPrices(awsCfg, launchArgs.InstanceTypes)
+	spotPriceResult, err := lookupEc2SpotPrices(ctx, awsCfg, launchArgs.InstanceTypes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up spot prices for launch candidates: %w",
 			err)

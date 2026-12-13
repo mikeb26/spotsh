@@ -116,7 +116,7 @@ func listImages(ctx context.Context, client *ec2.Client) ([]*Image, error) {
 // LookupImage returns an exact AMI visible to the account in the configured region.
 func LookupImage(ctx context.Context, awsCfg aws.Config, id spotsh.ImageID) (*Image, error) {
 	client := ec2.NewFromConfig(awsCfg)
-	description, err := describeSingleImage(ctx, client, string(id))
+	description, err := DescribeImage(ctx, client, string(id))
 	if err != nil {
 		return nil, fmt.Errorf("look up AMI %q: %w", id, err)
 	}
@@ -360,7 +360,12 @@ func GetRootVolName(ctx context.Context, ec2Client *ec2.Client,
 func GetAmiIdFromName(awsCfg aws.Config, ec2Client *ec2.Client,
 	amiName string) (string, error) {
 
-	lookupImagesResult, err := lookupImagesCommon(context.Background(), ec2Client)
+	return AmiIDFromName(context.Background(), ec2Client, amiName)
+}
+
+// AmiIDFromName finds an account-owned AMI by its exact name.
+func AmiIDFromName(ctx context.Context, ec2Client *ec2.Client, amiName string) (string, error) {
+	lookupImagesResult, err := lookupImagesCommon(ctx, ec2Client)
 	if err != nil {
 		return "", err
 	}
@@ -391,15 +396,16 @@ func GetAmiUser(awsCfg aws.Config, amiId string, amiName string) (string, error)
 		return "", nil
 	}
 
-	image, err := describeSingleImage(context.Background(), ec2Client, amiId)
+	image, err := DescribeImage(context.Background(), ec2Client, amiId)
 	if err != nil {
 		return "", err
 	}
 
-	return getTagValueFromTags(image.Tags, DefaultTagPrefix+"."+UserTagSuffix)
+	return AmiLoginUser(image.Tags), nil
 }
 
-func describeSingleImage(ctx context.Context, ec2Client *ec2.Client,
+// DescribeImage looks up an exact regional AMI without ownership or storage enrichment.
+func DescribeImage(ctx context.Context, ec2Client *ec2.Client,
 	amiId string) (*types.Image, error) {
 
 	if amiId == "" {
@@ -425,26 +431,17 @@ func describeSingleImage(ctx context.Context, ec2Client *ec2.Client,
 	return &descOutput.Images[0], nil
 }
 
-func getTagValueFromTags(tags []types.Tag, tagKey string) (string, error) {
+// AmiLoginUser returns the saved login user, preferring the standard Spot Shell tag.
+func AmiLoginUser(tags []types.Tag) string {
+	if user, ok := getExactTagValueFromTags(tags, DefaultTagPrefix+"."+UserTagSuffix); ok {
+		return user
+	}
 	for _, tag := range tags {
-		if tag.Key == nil || tag.Value == nil {
-			continue
-		}
-		if *tag.Key == tagKey {
-			return *tag.Value, nil
+		if tag.Value != nil && strings.HasSuffix(aws.ToString(tag.Key), "."+UserTagSuffix) {
+			return *tag.Value
 		}
 	}
-
-	for _, tag := range tags {
-		if tag.Key == nil || tag.Value == nil {
-			continue
-		}
-		if strings.HasSuffix(*tag.Key, "."+UserTagSuffix) {
-			return *tag.Value, nil
-		}
-	}
-
-	return "", nil
+	return ""
 }
 
 type LookupImageItem struct {

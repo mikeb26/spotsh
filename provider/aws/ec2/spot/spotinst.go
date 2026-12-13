@@ -399,12 +399,15 @@ func LaunchEc2Spot(ctx context.Context, awsCfg aws.Config,
 	if err != nil {
 		return LaunchEc2SpotResult{}, err
 	}
-	keysResult, err := providerec2.LookupKeys(awsCfg)
+	keysResult, err := providerec2.LookupKeysWithContext(ctx, awsCfg)
 	if err != nil {
 		return LaunchEc2SpotResult{}, err
 	}
 
-	launchResult, err := launchEC2Instance(ctx, awsCfg, ec2Client, launchArgs, keyName)
+	if (launchArgs.AmiId != "" || launchArgs.AmiName != "") && launchArgs.User == "" {
+		return LaunchEc2SpotResult{}, errMissingAMILogin
+	}
+	launchResult, err := launchEC2Instance(ctx, awsCfg, ec2Client, launchArgs, keyName, legacyLaunch)
 	for _, keyItem := range keysResult.Keys {
 		if keyName == keyItem.Name {
 			launchResult.LocalKeyFile = keyItem.LocalKeyFile
@@ -434,10 +437,14 @@ func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Cli
 }
 
 func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Client,
-	launchArgs *LaunchEc2SpotArgs, keyName string) (LaunchEc2SpotResult, error) {
+	launchArgs *LaunchEc2SpotArgs, keyName string, mode launchMode) (LaunchEc2SpotResult, error) {
 
 	var launchResult LaunchEc2SpotResult
-	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, keyName, &launchResult)
+	rootDevice, err := prepareLaunchImage(ctx, awsCfg, client, launchArgs, &launchResult, mode)
+	if err != nil {
+		return launchResult, err
+	}
+	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, keyName, rootDevice, &launchResult)
 	if err != nil {
 		return launchResult, fmt.Errorf("failed to create launch template: %w", err)
 	}
@@ -447,9 +454,21 @@ func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Clien
 }
 
 func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, keyName string,
+	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, keyName, rootVolName string,
 	launchResult *LaunchEc2SpotResult) (string, error) {
 
+	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, keyName)
+	if err != nil {
+		return "", fmt.Errorf("select EC2 Spot launch key: %w", err)
+	}
+	sgId := launchArgs.SecurityGroupId
+	if sgId == "" {
+		sgId, err = providerec2.GetDefaultSecurityGroupID(ctx, ec2Client)
+		if err != nil {
+			return "", err
+		}
+	}
+	launchResult.SgId = sgId
 	if launchArgs.TagPrefix == "" {
 		launchArgs.TagPrefix = providerec2.DefaultTagPrefix
 	}
@@ -497,38 +516,6 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 	} else {
 		initCmdEncoded = nil
 	}
-	amiId := launchArgs.AmiId
-	amiName := launchArgs.AmiName
-	if amiName != "" {
-		if amiId != "" {
-			return "", fmt.Errorf("Ami id and ami name are mutually exclusive; please specify one or the other")
-		}
-		amiId, err = providerec2.GetAmiIdFromName(awsCfg, ec2Client, amiName)
-		if err != nil {
-			return "", err
-		}
-	}
-	if amiId == "" {
-		if launchArgs.Os == spotsh.OsNone {
-			launchArgs.Os = providerec2.DefaultOperatingSystem
-		}
-		amiId, launchResult.User, err = providerec2.GetLatestAmi(ctx, awsCfg, launchArgs.Os)
-		if err != nil {
-			return "", err
-		}
-	} else if launchArgs.User == "" {
-		return "", fmt.Errorf("User must be specified when ami id or ami name are specified")
-	} else {
-		launchResult.User = launchArgs.User
-	}
-	sgId := launchArgs.SecurityGroupId
-	if sgId == "" {
-		sgId, err = providerec2.GetDefaultSecurityGroupIdWithClient(ec2Client)
-		if err != nil {
-			return "", err
-		}
-	}
-	launchResult.SgId = sgId
 	userTagKey := launchArgs.TagPrefix + "." + providerec2.UserTagSuffix
 	userTagVal := launchResult.User
 	userTag := types.Tag{
@@ -536,8 +523,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		Value: &userTagVal,
 	}
 	osTagKey := launchArgs.TagPrefix + "." + providerec2.OsTagSuffix
-	osTagVal := launchArgs.Os.String()
-	launchResult.Os = launchArgs.Os
+	osTagVal := launchResult.Os.String()
 	osTag := types.Tag{
 		Key:   &osTagKey,
 		Value: &osTagVal,
@@ -553,10 +539,6 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		Tags:         []types.Tag{userTag, osTag, vpnTag},
 	}
 	rootVolSize := launchArgs.RootVolSizeInGiB
-	rootVolName, err := providerec2.GetRootVolName(ctx, ec2Client, amiId)
-	if err != nil {
-		return "", err
-	}
 	if rootVolSize == 0 {
 		rootVolSize = DefaultRootVolSizeInGiB
 	}
@@ -573,7 +555,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
 			BlockDeviceMappings:               []types.LaunchTemplateBlockDeviceMappingRequest{rootBlockMap},
 			IamInstanceProfile:                iamOpts,
-			ImageId:                           aws.String(amiId),
+			ImageId:                           aws.String(launchResult.ImageId),
 			InstanceInitiatedShutdownBehavior: types.ShutdownBehaviorTerminate,
 			InstanceMarketOptions:             marketOpts,
 			KeyName:                           aws.String(keyName),
@@ -654,7 +636,12 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 				runOutput.Instances[0].InstanceType))
 	}
 
-	launchResult.InstanceId = runOutput.Instances[0].InstanceIds[0]
+	instanceID := runOutput.Instances[0].InstanceIds[0]
+	if instanceID == "" {
+		deleteFleet(ctx, ec2Client, runOutput.FleetId)
+		return newCreateFleetFailureError(runOutput, spotPrice, "EC2 Fleet returned an empty instance ID")
+	}
+	launchResult.InstanceId = instanceID
 	launchResult.InstanceType = runOutput.Instances[0].InstanceType
 
 	return nil

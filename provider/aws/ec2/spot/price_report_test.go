@@ -63,7 +63,7 @@ func TestSpotPriceReportOffline(t *testing.T) {
 	if err := file.Save(settings{InstanceTypes: []types.InstanceType{"c6a.large", "c6a.xlarge"}}); err != nil {
 		t.Fatal(err)
 	}
-	backend := p
+	var backend provider.Provider = p
 	regions := []provider.RegionID{spotTestWest, emptyRegion, spotTestEast}
 
 	const header = "INSTANCE_TYPE,AZ,SPOT_PRICE,VCPU_PRICE,SCORE\n"

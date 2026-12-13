@@ -266,7 +266,7 @@ func TestSpotListExtrasOffline(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
-			backend := New()
+			var backend provider.Provider = New()
 			got, err := backend.ListExtras(t.Context(), spotTestWest, tc.args)
 			if got != tc.want {
 				t.Errorf("ListExtras() = %q, want %q", got, tc.want)

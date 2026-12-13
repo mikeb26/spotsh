@@ -90,7 +90,13 @@ func TestSpotImagesOffline(t *testing.T) {
 	launchArgs := &LaunchEc2SpotArgs{
 		AmiName: "example", KeyPair: "test-key", SecurityGroupId: "sg-example", User: "ec2-user", RootVolSizeInGiB: 64,
 	}
-	if id, err := createLaunchTemplate(ctx, cfg, ec2.NewFromConfig(cfg), launchArgs, launchArgs.KeyPair, &LaunchEc2SpotResult{}); id != "lt-example" || err != nil {
+	client := ec2.NewFromConfig(cfg)
+	var result LaunchEc2SpotResult
+	rootDevice, err := prepareLaunchImage(ctx, cfg, client, launchArgs, &result, legacyLaunch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := createLaunchTemplate(ctx, cfg, client, launchArgs, launchArgs.KeyPair, rootDevice, &result); id != "lt-example" || err != nil {
 		t.Fatalf("createLaunchTemplate() = %q, %v, want lt-example", id, err)
 	}
 	for _, result := range []spotsh.Image{listed[0], image} {

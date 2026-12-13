@@ -397,23 +397,60 @@ func LaunchEc2Spot(ctx context.Context, awsCfg aws.Config,
 		launchArgs = &LaunchEc2SpotArgs{}
 	}
 
-	var launchResult LaunchEc2SpotResult
 	ec2Client := ec2.NewFromConfig(awsCfg)
-	templateId, err := createLaunchTemplate(ctx, awsCfg, ec2Client, launchArgs,
-		&launchResult)
+	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, launchArgs.KeyPair)
 	if err != nil {
-		err = fmt.Errorf("failed to create launch template: %w\n", err)
-		return launchResult, err
+		return LaunchEc2SpotResult{}, err
+	}
+	keysResult, err := providerec2.LookupKeys(awsCfg)
+	if err != nil {
+		return LaunchEc2SpotResult{}, err
 	}
 
-	err = runInstance(ctx, awsCfg, ec2Client, templateId, launchArgs,
-		&launchResult)
+	launchResult, err := launchEC2Instance(ctx, awsCfg, ec2Client, launchArgs, keyName)
+	for _, keyItem := range keysResult.Keys {
+		if keyName == keyItem.Name {
+			launchResult.LocalKeyFile = keyItem.LocalKeyFile
+			break
+		}
+	}
+	if err == nil {
+		waitForLaunchPublicIP(ctx, ec2Client, &launchResult)
+	}
+	return launchResult, err
+}
 
+func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Client, keyName string) (string, error) {
+	if keyName != "" {
+		return keyName, nil
+	}
+	haveDefaultKey, err := providerec2.HaveDefaultKeyPair(ctx, awsCfg)
+	if err != nil {
+		return "", err
+	}
+	if !haveDefaultKey {
+		if err := providerec2.CreateDefaultKeyPair(ctx, awsCfg, client); err != nil {
+			return "", err
+		}
+	}
+	return providerec2.GetDefaultKeyName(awsCfg), nil
+}
+
+func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Client,
+	launchArgs *LaunchEc2SpotArgs, keyName string) (LaunchEc2SpotResult, error) {
+
+	var launchResult LaunchEc2SpotResult
+	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, keyName, &launchResult)
+	if err != nil {
+		return launchResult, fmt.Errorf("failed to create launch template: %w", err)
+	}
+
+	err = runInstance(ctx, awsCfg, client, templateID, launchArgs, &launchResult)
 	return launchResult, err
 }
 
 func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs,
+	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, keyName string,
 	launchResult *LaunchEc2SpotResult) (string, error) {
 
 	if launchArgs.TagPrefix == "" {
@@ -455,34 +492,6 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		iamOpts = nil
 	}
 
-	var keyName *string
-	if launchArgs.KeyPair != "" {
-		keyName = &launchArgs.KeyPair
-	} else {
-		haveDefaultKey, err := providerec2.HaveDefaultKeyPair(ctx, awsCfg)
-		if err != nil {
-			return "", err
-		}
-		if !haveDefaultKey {
-			err = providerec2.CreateDefaultKeyPair(ctx, awsCfg, ec2Client)
-			if err != nil {
-				return "", err
-			}
-		}
-		keyPair := providerec2.GetDefaultKeyName(awsCfg)
-		keyName = &keyPair
-	}
-	keysResult, err := providerec2.LookupKeys(awsCfg)
-	if err != nil {
-		return "", err
-	}
-	launchResult.LocalKeyFile = ""
-	for _, keyItem := range keysResult.Keys {
-		if *keyName == keyItem.Name {
-			launchResult.LocalKeyFile = keyItem.LocalKeyFile
-			break
-		}
-	}
 	var initCmdEncoded *string
 	if launchArgs.InitCmd != "" {
 		initCmdEncodedActual :=
@@ -570,7 +579,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 			ImageId:                           aws.String(amiId),
 			InstanceInitiatedShutdownBehavior: types.ShutdownBehaviorTerminate,
 			InstanceMarketOptions:             marketOpts,
-			KeyName:                           keyName,
+			KeyName:                           aws.String(keyName),
 			SecurityGroupIds:                  []string{sgId},
 			TagSpecifications:                 []types.LaunchTemplateTagSpecificationRequest{tagSpec},
 			UserData:                          initCmdEncoded,
@@ -648,15 +657,18 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 				runOutput.Instances[0].InstanceType))
 	}
 
-	instanceId := runOutput.Instances[0].InstanceIds[0]
-	launchResult.InstanceId = instanceId
+	launchResult.InstanceId = runOutput.Instances[0].InstanceIds[0]
 	launchResult.InstanceType = runOutput.Instances[0].InstanceType
 
+	return nil
+}
+
+func waitForLaunchPublicIP(ctx context.Context, ec2Client *ec2.Client, launchResult *LaunchEc2SpotResult) {
 	for {
 		time.Sleep(1 * time.Second)
 
 		describeInput := &ec2.DescribeInstancesInput{
-			InstanceIds: []string{instanceId},
+			InstanceIds: []string{launchResult.InstanceId},
 		}
 		descOutput, err := ec2Client.DescribeInstances(ctx, describeInput)
 		if err != nil {
@@ -679,8 +691,6 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 			break
 		}
 	}
-
-	return nil
 }
 
 type fleetLaunchCandidate struct {

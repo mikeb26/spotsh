@@ -6,7 +6,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 ## Repository layout
 - `.github/ISSUE_TEMPLATE/`: GitHub issue forms for bugs, feature requests, and documentation.
 - `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt`, `version.txt`, and VPN setup/teardown scripts.
-- `ssh/`: Prepared SSH destinations and local OpenSSH client invocation.
+- `ssh/`: Prepared SSH destinations, direct TCP probes, and local OpenSSH client invocation. Providers with direct connections can call `ssh.Probe` during preparation. Providers using a proxy should skip the probe.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
 - `provider/aws/ec2/spot/` handles spot instances and pricing.
 - `os.go`: Shared operating system names, descriptions, and default.

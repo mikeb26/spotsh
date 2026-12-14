@@ -343,46 +343,63 @@ func LookupVpcSecurityGroupsWithContext(ctx context.Context, awsCfg aws.Config) 
 
 	dryRun := false
 	maxResults := int32(1000)
-	descVpcsInput := &ec2.DescribeVpcsInput{
+	vpcPages := ec2.NewDescribeVpcsPaginator(ec2Client, &ec2.DescribeVpcsInput{
 		DryRun:     &dryRun,
 		MaxResults: &maxResults,
-	}
-	descVpcsOutput, err := ec2Client.DescribeVpcs(ctx, descVpcsInput)
-	if err != nil {
-		return lookupVpcSgsResult, err
-	}
-	for _, vpc := range descVpcsOutput.Vpcs {
-		vpcResult := &LookupVpcSgsVpc{
-			Id:      aws.ToString(vpc.VpcId),
-			Default: aws.ToBool(vpc.IsDefault),
-			Sgs:     make(map[string]*LookupVpcSgsSg),
+	})
+	vpcTokens := make(map[string]bool)
+	for vpcPages.HasMorePages() {
+		page, err := vpcPages.NextPage(ctx)
+		if err != nil {
+			return lookupVpcSgsResult, err
 		}
-		lookupVpcSgsResult.Vpcs[vpcResult.Id] = vpcResult
+		for _, vpc := range page.Vpcs {
+			vpcResult := &LookupVpcSgsVpc{
+				Id:      aws.ToString(vpc.VpcId),
+				Default: aws.ToBool(vpc.IsDefault),
+				Sgs:     make(map[string]*LookupVpcSgsSg),
+			}
+			lookupVpcSgsResult.Vpcs[vpcResult.Id] = vpcResult
+		}
+		if token := aws.ToString(page.NextToken); token != "" {
+			if vpcTokens[token] {
+				return lookupVpcSgsResult, fmt.Errorf("describe VPCs: %w", errRepeatedPaginationToken)
+			}
+			vpcTokens[token] = true
+		}
 	}
 
-	descSgInput := &ec2.DescribeSecurityGroupsInput{
+	groupPages := ec2.NewDescribeSecurityGroupsPaginator(ec2Client, &ec2.DescribeSecurityGroupsInput{
 		DryRun:     &dryRun,
 		MaxResults: &maxResults,
-	}
-	descSgOutput, err := ec2Client.DescribeSecurityGroups(ctx, descSgInput)
-	if err != nil {
-		return lookupVpcSgsResult, err
-	}
-	for _, sg := range descSgOutput.SecurityGroups {
-		vpc, ok := lookupVpcSgsResult.Vpcs[aws.ToString(sg.VpcId)]
-		if !ok {
-			// Vpc must have just been created between DescribeVpcs and
-			// DescribeSecurityGroups() calls; skip it
-			continue
+	})
+	groupTokens := make(map[string]bool)
+	for groupPages.HasMorePages() {
+		page, err := groupPages.NextPage(ctx)
+		if err != nil {
+			return lookupVpcSgsResult, err
 		}
-		sgResult := &LookupVpcSgsSg{
-			Id:   aws.ToString(sg.GroupId),
-			Name: aws.ToString(sg.GroupName),
+		for _, sg := range page.SecurityGroups {
+			vpc := lookupVpcSgsResult.Vpcs[aws.ToString(sg.VpcId)]
+			if vpc == nil {
+				// This VPC may have been created since DescribeVpcs.
+				continue
+			}
+			sgResult := &LookupVpcSgsSg{
+				Id:   aws.ToString(sg.GroupId),
+				Name: aws.ToString(sg.GroupName),
+			}
+			vpc.Sgs[sgResult.Id] = sgResult
 		}
-		vpc.Sgs[sgResult.Id] = sgResult
+		if token := aws.ToString(page.NextToken); token != "" {
+			if groupTokens[token] {
+				return lookupVpcSgsResult, fmt.Errorf("describe security groups: %w", errRepeatedPaginationToken)
+			}
+			groupTokens[token] = true
+		}
 	}
 
-	return lookupVpcSgsResult, nil
+	return lookupVpcSgsResult, ctx.Err()
 }
 
 type subnetCandidate struct {
@@ -510,6 +527,37 @@ func GetAzNameFromSubnetId(ec2Client *ec2.Client, azMap map[string]string,
 	}
 
 	return azMap[subnetId], nil
+}
+
+// LookupSubnetAZs looks up the availability zones of the requested subnets in
+// one regional query. Subnets and zones absent from the response are omitted.
+func LookupSubnetAZs(ctx context.Context, cfg aws.Config, subnetIDs []string) (map[string]string, error) {
+	zones := make(map[string]string)
+	if len(subnetIDs) == 0 {
+		return zones, ctx.Err()
+	}
+	pages := ec2.NewDescribeSubnetsPaginator(ec2.NewFromConfig(cfg), &ec2.DescribeSubnetsInput{
+		Filters: []types.Filter{{Name: aws.String("subnet-id"), Values: subnetIDs}},
+	})
+	seenTokens := make(map[string]bool)
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, subnet := range page.Subnets {
+			if id, zone := aws.ToString(subnet.SubnetId), aws.ToString(subnet.AvailabilityZone); id != "" && zone != "" {
+				zones[id] = zone
+			}
+		}
+		if token := aws.ToString(page.NextToken); token != "" {
+			if seenTokens[token] {
+				return nil, fmt.Errorf("describe subnets: %w", errRepeatedPaginationToken)
+			}
+			seenTokens[token] = true
+		}
+	}
+	return zones, ctx.Err()
 }
 
 func getSubnetIdFromAzName(ec2Client *ec2.Client, azName string) (string, error) {

@@ -10,7 +10,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `ssh/`: Prepared SSH destinations, direct TCP probes, and local OpenSSH client invocation. Providers with direct connections can call `ssh.Probe` during preparation. Providers using a proxy should skip the probe.
 - `vpn/`: WireGuard key handling, remote setup, local routing and teardown, and embedded scripts. Use `StartSession` and `StopSession` for local session tracking and `StopSessionFor` before terminating a matching instance. The local record is `vpn-session.json` under `config.Dir()`.
 - `provider/aws/region.go` provides the default AWS region list. Use `ListRegions` for aggregate queries and `EnabledRegions` for validation or service-specific availability checks. Pass concrete region IDs to `provider.QueryRegions` for concurrent reports.
-- `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups.
+- `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups. Regional networking inventory pages through VPCs and security groups and can look up the AZs for a batch of subnet IDs.
 - `provider/aws/ec2/spot/` handles spot instances, pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file.
 - `os.go`: Shared operating system names, descriptions, and default.
 - `.circleci/`: CI build/test/release pipeline.

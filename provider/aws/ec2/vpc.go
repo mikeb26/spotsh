@@ -276,7 +276,7 @@ func GetDefaultSecurityGroupID(ctx context.Context, ec2Client *ec2.Client) (stri
 	}
 	if vpcId == "" {
 		if len(descVpcsOutput.Vpcs) != 1 {
-			return "", fmt.Errorf("Could not find default VPC")
+			return "", errNoDefaultVPC
 		}
 		// if there's only 1 VPC then it's the only reasonable choice even
 		// if it is not EC2's notion of 'default VPC'

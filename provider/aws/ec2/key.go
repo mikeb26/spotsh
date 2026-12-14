@@ -221,13 +221,13 @@ func isKeypair(privKeyPemFile string, sshPubKey2Test ssh.PublicKey) (bool, error
 
 	sshCryptoPubKey2Test, ok := sshPubKey2Test.(ssh.CryptoPublicKey)
 	if !ok {
-		return false, fmt.Errorf("Failed to convert sshPubKey2Test into sshCryptoPubKey2Test")
+		return false, errSSHKeyNotCryptoPublic
 	}
 
 	cryptoPubKey2Test := sshCryptoPubKey2Test.CryptoPublicKey()
 	pubKey2Test, ok := cryptoPubKey2Test.(publicKey)
 	if !ok {
-		return false, fmt.Errorf("Failed to convert cryptoPubKey2Test to pubKey2Test")
+		return false, errPublicKeyNotComparable
 	}
 
 	return pubKey4PrivKey.Equal(pubKey2Test), nil

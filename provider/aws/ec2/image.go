@@ -105,7 +105,7 @@ func listImages(ctx context.Context, client *ec2.Client) ([]*Image, error) {
 		}
 		for _, description := range page.Images {
 			if aws.ToString(description.ImageId) == "" {
-				return nil, fmt.Errorf("list account-owned AMIs: EC2 returned an image without an ID")
+				return nil, errListedAMIWithoutID
 			}
 			images = append(images, &Image{client: client, description: description, owner: spotsh.ImageOwnerSelf})
 		}
@@ -257,7 +257,7 @@ func GetLatestAmi(ctx context.Context, awsCfg aws.Config,
 	os spotsh.OperatingSystem) (string, string, error) {
 
 	if os == spotsh.OsNone {
-		return "", "", fmt.Errorf("Must specify os type to determine latest ami")
+		return "", "", errMissingAMIOS
 	}
 	idx := uint64(os)
 	if idx >= uint64(spotsh.OsInvalid) {
@@ -383,7 +383,7 @@ func GetAmiUser(awsCfg aws.Config, amiId string, amiName string) (string, error)
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	if amiName != "" {
 		if amiId != "" {
-			return "", fmt.Errorf("Ami id and ami name are mutually exclusive; please specify one or the other")
+			return "", errConflictingAMI
 		}
 
 		var err error
@@ -409,7 +409,7 @@ func DescribeImage(ctx context.Context, ec2Client *ec2.Client,
 	amiId string) (*types.Image, error) {
 
 	if amiId == "" {
-		return nil, fmt.Errorf("AMI ID is required")
+		return nil, errMissingAMIID
 	}
 	dryRun := false
 	descInput := &ec2.DescribeImagesInput{
@@ -540,7 +540,7 @@ func createImage(ctx context.Context, ec2Client *ec2.Client, instanceId, name, d
 
 	id := aws.ToString(result.ImageId)
 	if id == "" {
-		return "", errors.New("EC2 returned no ID for the new AMI")
+		return "", errNoNewAMIID
 	}
 	return id, nil
 }

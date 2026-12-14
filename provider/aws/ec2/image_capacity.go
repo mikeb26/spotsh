@@ -110,7 +110,7 @@ func readSnapshotCapacities(ctx context.Context, client *ec2.Client, ids []strin
 			}
 			bytes := aws.ToInt64(snapshot.FullSnapshotSizeInBytes)
 			if bytes < 0 {
-				capacities[id] = snapshotCapacity{err: fmt.Errorf("EC2 returned a negative snapshot size")}
+				capacities[id] = snapshotCapacity{err: errNegativeSnapshotSize}
 				continue
 			}
 			capacities[id] = snapshotCapacity{bytes: uint64(bytes)}

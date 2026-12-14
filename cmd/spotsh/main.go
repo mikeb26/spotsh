@@ -227,10 +227,10 @@ func launchMain(awsCfg aws.Config, args []string) error {
 	launchArgs.AzNames = string2StringSlice(azList)
 	if launchArgs.AmiId != "" || launchArgs.AmiName != "" {
 		if launchArgs.AmiId != "" && launchArgs.AmiName != "" {
-			return fmt.Errorf("--ami and --ami-name are mutually exclusive; choose one but not both flags simultaneously")
+			return errConflictingAMIFlags
 		}
 		if os != "" {
-			return fmt.Errorf("--os is mutually exclusive with --ami or --ami-name; choose one only")
+			return errConflictingOSAndAMIFlags
 		}
 		if launchArgs.User == "" {
 			amiUser, err := ec2.GetAmiUser(awsCfg, launchArgs.AmiId,
@@ -240,7 +240,7 @@ func launchMain(awsCfg aws.Config, args []string) error {
 			}
 		}
 		if launchArgs.User == "" {
-			return fmt.Errorf("--user must be specified when launching by AMI id or AMI name so that spotsh knows which user to ssh as in the future")
+			return errMissingAMIUserFlag
 		}
 	} else {
 		if os != "" {
@@ -255,7 +255,7 @@ func launchMain(awsCfg aws.Config, args []string) error {
 			}
 		}
 		if user != "" {
-			return fmt.Errorf("--user is automatically determined by default or when --os is specified")
+			return errUnexpectedUserFlag
 		}
 	}
 
@@ -376,7 +376,7 @@ func imageMain(awsCfg aws.Config, args []string) error {
 	}
 
 	if name == "" {
-		return fmt.Errorf("--name must be specified when creating an AMI")
+		return errMissingAMINameFlag
 	}
 
 	selectedInstance, err := selectOrLaunch(awsCfg, false, instanceId)
@@ -449,7 +449,7 @@ func selectShell(awsCfg aws.Config, canLaunch bool,
 			newLaunchResult, err = spot.LaunchEc2Spot(ctx, awsCfg, launchArgs)
 			launchResults = append(launchResults, newLaunchResult)
 		} else {
-			err = fmt.Errorf("No spotsh instances running")
+			err = errNoRunningInstances
 		}
 	}
 	if err != nil {

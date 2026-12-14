@@ -25,6 +25,8 @@ import (
 
 const BrewVersionSuffix = "b"
 
+const latestReleaseURL = "https://api.github.com/repos/mikeb26/spotsh/releases/latest"
+
 func upgradeMain(awsCfg aws.Config, args []string) error {
 	if versionText == DevVersionText {
 		fmt.Fprintf(os.Stderr, "Skipping spotsh upgrade on development version\n")
@@ -63,13 +65,11 @@ func upgradeMain(awsCfg aws.Config, args []string) error {
 }
 
 func getLatestVersion() (string, error) {
-	const LatestReleaseUrl = "https://api.github.com/repos/mikeb26/spotsh/releases/latest"
-
 	client := http.Client{
 		Timeout: time.Second * 30,
 	}
 
-	resp, err := client.Get(LatestReleaseUrl)
+	resp, err := client.Get(latestReleaseURL)
 	if err != nil {
 		return "", err
 	}
@@ -86,7 +86,7 @@ func getLatestVersion() (string, error) {
 
 	latestRelease, ok := releaseDoc["tag_name"].(string)
 	if !ok {
-		return "", fmt.Errorf("Could not parse %v", LatestReleaseUrl)
+		return "", errLatestReleaseMissingTag
 	}
 
 	if isBrewVersion() {

@@ -47,7 +47,7 @@ func vpnMain(awsCfg aws.Config, args []string) error {
 
 	if selectedResult.Os != spotsh.AmazonLinux2023 &&
 		selectedResult.Os != spotsh.AmazonLinux2023Min {
-		return fmt.Errorf("spotsh vpn is only currently supported on Amazon Linux 2023 spot instances")
+		return errVPNUnsupportedOS
 	}
 
 	if action == "start" {
@@ -83,7 +83,7 @@ func parseVpnArgs(args []string, output io.Writer) (instanceID, action string, v
 	}
 	args = f.Args()
 	if len(args) == 0 || (!strings.EqualFold(args[0], "start") && !strings.EqualFold(args[0], "stop")) {
-		err = fmt.Errorf("spotsh vpn <start|stop> must be specified")
+		err = errMissingVPNAction
 		return
 	}
 	action = strings.ToLower(args[0])

@@ -13,4 +13,7 @@ var (
 	errAllEC2Regions           = errors.New(`expected a single EC2 region, got "all"`)
 	errRepeatedPaginationToken = errors.New("repeated EC2 pagination token")
 	errNoPriceTypes            = errors.New("Could not fetch spot prices: please specify 1 or more instance types")
+	errNoPriceRegions          = errors.New("select at least one region for EC2 Spot pricing")
+	errNoPriceQuotes           = errors.New("no EC2 Spot quotes for the requested instance types")
+	errPriceArgsType           = errors.New("EC2 Spot pricing requires *spot.PriceArgs")
 )

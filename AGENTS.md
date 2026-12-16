@@ -12,6 +12,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `provider/aws/region.go` provides the default AWS region list. Use `ListRegions` for aggregate queries and `EnabledRegions` for validation or service-specific availability checks. Pass concrete region IDs to `provider.QueryRegions` for concurrent reports.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups. Regional networking inventory pages through VPCs and security groups and can look up the AZs for a batch of subnet IDs.
 - `provider/aws/ec2/spot/` handles spot instances, pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file.
+- Spot's `Provider.ListExtras` formats regional key pairs and VPCs selected by `*spot.ListArgs`. Spot instances returned by one `ListInstances` call share a lazy batch for `Instance.Details`. The batch caches the first lookup's results and errors, including cancellation. Call `ListInstances` again to start a fresh batch. `InventoryEnrichmentError` can accompany usable details after a query fails. Incomplete managed-instance discovery returns an error without results.
 - `os.go`: Shared operating system names, descriptions, and default.
 - `.circleci/`: CI build/test/release pipeline.
 
@@ -40,6 +41,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotRegionalPrice(s|Defaults|Cancellation|Incomplete|HistoryPageFailure)Offline$'` (pricing tests use temporary config homes, fake credentials, and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPriceReport.*Offline$'` (combined pricing reports use temporary config homes, fake credentials, and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInventory(Batch|Failures|SubnetFallback)Offline$'` and `go test -mod=vendor ./provider/aws/ec2 -run '^TestLookupVpcSecurityGroupsOffline$'` (inventory tests use temporary homes, fake credentials, and a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(ListExtras|InstanceDetails(Failure|Cancellation))Offline$'` (regional text reports use a loopback EC2 endpoint).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

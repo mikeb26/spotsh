@@ -19,6 +19,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/provider"
 )
 
 func TestSpotInventoryBatchOffline(t *testing.T) {
@@ -193,6 +194,95 @@ func TestSpotInstanceDetailsCancellationOffline(t *testing.T) {
 		}
 	}
 	assertInventoryCalls(t, actions)
+}
+
+type foreignListArgs struct{}
+
+func (foreignListArgs) ProviderID() provider.ProviderID { return ID }
+
+func TestSpotListExtrasOffline(t *testing.T) {
+	const keys = "Keys:\n  key-a  first\n  key-z  last\n"
+	const vpcs = "VPCs:\n  vpc-a (default)\n    Security group: sg-a  first\n    Security group: sg-z  last\n  vpc-z\n"
+	allArgs := &ListArgs{Keys: true, VPCs: true}
+	allCalls := []string{"DescribeKeyPairs", "DescribeVpcs", "DescribeSecurityGroups"}
+	type testCase struct {
+		name  string
+		args  provider.ListArgs
+		want  string
+		calls []string
+		err   error
+		deny  string
+	}
+	for _, tc := range []testCase{
+		{name: "nil"},
+		{name: "typed nil", args: (*ListArgs)(nil)},
+		{name: "no sections", args: &ListArgs{}},
+		{name: "foreign type", args: foreignListArgs{}, err: errListArgsType},
+		{name: "keys only", args: &ListArgs{Keys: true}, want: keys, calls: []string{"DescribeKeyPairs"}},
+		{name: "VPCs only", args: &ListArgs{VPCs: true}, want: vpcs, calls: []string{"DescribeVpcs", "DescribeSecurityGroups"}},
+		{name: "both", args: allArgs, want: vpcs + keys, calls: allCalls},
+		{name: "keys denied", args: allArgs, want: vpcs, deny: "DescribeKeyPairs", calls: allCalls},
+		{name: "groups denied", args: allArgs, want: keys, deny: "DescribeSecurityGroups", calls: allCalls},
+		{name: "empty", args: allArgs, calls: allCalls},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actions := make(chan string, 16)
+			spotTestAWS(t, spotTestWest, func(w http.ResponseWriter, r *http.Request) {
+				action := r.Form.Get("Action")
+				actions <- action
+				if action == tc.deny {
+					writeInventoryDenied(w)
+					return
+				}
+				switch action {
+				case "DescribeKeyPairs":
+					if tc.name == "empty" {
+						fmt.Fprint(w, "<DescribeKeyPairsResponse/>")
+						return
+					}
+					fmt.Fprint(w, `<DescribeKeyPairsResponse><keySet>
+						<item><keyPairId>key-z</keyPairId><keyName>last</keyName></item>
+						<item><keyPairId>key-a</keyPairId><keyName>first</keyName></item>
+						</keySet></DescribeKeyPairsResponse>`)
+				case "DescribeVpcs":
+					if tc.name == "empty" {
+						fmt.Fprint(w, "<DescribeVpcsResponse/>")
+						return
+					}
+					fmt.Fprint(w, `<DescribeVpcsResponse><vpcSet>
+						<item><vpcId>vpc-z</vpcId></item><item><vpcId>vpc-a</vpcId><isDefault>true</isDefault></item>
+						</vpcSet></DescribeVpcsResponse>`)
+				case "DescribeSecurityGroups":
+					if tc.name == "empty" {
+						fmt.Fprint(w, "<DescribeSecurityGroupsResponse/>")
+						return
+					}
+					fmt.Fprint(w, `<DescribeSecurityGroupsResponse><securityGroupInfo>
+						<item><vpcId>vpc-a</vpcId><groupId>sg-z</groupId><groupName>last</groupName></item>
+						<item><vpcId>vpc-a</vpcId><groupId>sg-a</groupId><groupName>first</groupName></item>
+						</securityGroupInfo></DescribeSecurityGroupsResponse>`)
+				default:
+					t.Errorf("unexpected EC2 action %q", action)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			backend := New()
+			got, err := backend.ListExtras(t.Context(), spotTestWest, tc.args)
+			if got != tc.want {
+				t.Errorf("ListExtras() = %q, want %q", got, tc.want)
+			}
+			if tc.deny != "" {
+				var enrichment *InventoryEnrichmentError
+				var apiErr smithy.APIError
+				if !errors.As(err, &enrichment) || !errors.As(err, &apiErr) || apiErr.ErrorCode() != "UnauthorizedOperation" {
+					t.Errorf("ListExtras() error = %v, want enrichment error wrapping EC2 denial", err)
+				}
+			} else if !errors.Is(err, tc.err) {
+				t.Errorf("ListExtras() error = %v, want %v", err, tc.err)
+			}
+			assertInventoryCalls(t, actions, tc.calls...)
+		})
+	}
 }
 
 func TestSpotInventoryFailuresOffline(t *testing.T) {

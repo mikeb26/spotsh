@@ -30,4 +30,5 @@ var (
 	errNoPriceRegions          = errors.New("select at least one region for EC2 Spot pricing")
 	errNoPriceQuotes           = errors.New("no EC2 Spot quotes for the requested instance types")
 	errPriceArgsType           = errors.New("EC2 Spot pricing requires *spot.PriceArgs")
+	errListArgsType            = errors.New("EC2 Spot inventory requires *spot.ListArgs")
 )

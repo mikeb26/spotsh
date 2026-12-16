@@ -11,13 +11,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
+	"github.com/mikeb26/spotsh/vpn"
 )
 
 func (c *cli) infoMain(args []string) error {
@@ -45,7 +45,7 @@ func (c *cli) infoMain(args []string) error {
 	if !instances && !vpcs && !keys && !images {
 		return nil
 	}
-	awsCfg, err := c.legacyAWSConfig(true, true)
+	awsCfg, err := c.legacyAWSConfig()
 	if err != nil {
 		return err
 	}
@@ -140,32 +140,24 @@ func (c *cli) infoMain(args []string) error {
 }
 
 func (c *cli) terminateMain(args []string) error {
-	id, _, err := c.parseInstanceArgs("spotsh terminate", args)
-	if err != nil {
-		return err
-	}
-	awsCfg, err := c.legacyAWSConfig(false, true)
-	if err != nil {
-		return err
-	}
-	selectedInstance, err := selectLegacyInstance(awsCfg, id)
-	if err != nil {
+	f := c.flagSet("spotsh terminate")
+	id := f.String("instance-id", "", "ID of the shell to terminate")
+	if err := f.Parse(args); err != nil {
 		return err
 	}
 
-	needVpnTeardown, err := spot.GetTagValue(awsCfg, selectedInstance.InstanceId,
-		ec2.DefaultTagPrefix+"."+ec2.VpnTagSuffix)
+	instance, region, err := c.selectInstance(spotsh.InstanceID(*id), false)
 	if err != nil {
-		return fmt.Errorf("Failed to get vpn tag value: %w", err)
+		return err
 	}
-	if needVpnTeardown == "true" {
-		err = stopVpnClient(awsCfg, selectedInstance)
-		if err != nil {
-			return err
-		}
+	if err := c.ctx.Err(); err != nil {
+		return err
 	}
-
-	return spot.TerminateInstance(awsCfg, selectedInstance.InstanceId)
+	session := vpn.Session{ProviderID: c.backend.Provider.ID(), Region: region, InstanceID: instance.ID()}
+	if err := vpn.StopSessionFor(session, false); err != nil {
+		return fmt.Errorf("restore local VPN routing before terminating instance %s: %w", instance.ID(), err)
+	}
+	return instance.Terminate(c.ctx)
 }
 
 func (c *cli) imageMain(args []string) error {
@@ -193,44 +185,6 @@ func (c *cli) imageMain(args []string) error {
 	return err
 }
 
-func (c *cli) parseInstanceArgs(cmdName string, args []string) (string, []string, error) {
-	f := c.flagSet(cmdName)
-	id := f.String("instance-id", "", "EC2 instance id")
-	if err := f.Parse(args); err != nil {
-		return "", nil, err
-	}
-	return *id, f.Args(), nil
-}
-
-// selectLegacyInstance serves the EC2 commands pending migration to the shared selector.
-func selectLegacyInstance(awsCfg aws.Config, instanceId string) (*spot.LaunchEc2SpotResult, error) {
-	launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg, ec2.DefaultTagPrefix)
-	if err == nil && len(launchResults) == 0 {
-		err = errNoRunningInstances
-	}
-	if err != nil {
-		return nil, fmt.Errorf("Failed to lookup/launch instance: %w", err)
-	}
-
-	if len(launchResults) > 1 && instanceId == "" {
-		errStr := "Multiple spotsh instances found; please disambiguate w/ --instance-id:"
-		for _, lr := range launchResults {
-			errStr = fmt.Sprintf("%v\n\t%v:%v", errStr, lr.InstanceId, lr.PublicIp)
-		}
-		return nil, fmt.Errorf("%v", errStr)
-	}
-
-	for idx, lr := range launchResults {
-		if instanceId == "" || instanceId == lr.InstanceId {
-			if lr.LocalKeyFile == "" {
-				return nil, fmt.Errorf("Could not find local ssh key for instance w/ id %v", lr.InstanceId)
-			}
-			return &launchResults[idx], nil
-		}
-	}
-	return nil, fmt.Errorf("Could not find spotsh instance w/ id %v", instanceId)
-}
-
 func (c *cli) priceMain(args []string) error {
 	var allAzs, sortVCPU bool
 	var iTypes []types.InstanceType
@@ -245,7 +199,7 @@ func (c *cli) priceMain(args []string) error {
 		return err
 	}
 
-	awsCfg, err := c.legacyAWSConfig(true, true)
+	awsCfg, err := c.legacyAWSConfig()
 	if err != nil {
 		return err
 	}

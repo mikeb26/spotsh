@@ -28,11 +28,14 @@ For EC2 Spot, SSH and SCP wait for the instance's public IP address and
 SSH port. If the port times out, spotsh checks whether its security group
 allows SSH from your public IP and adds a rule if needed.
 
-VPNFLAGS:                                       | DEFAULT
-  --instance-id <EC2_instance_id>               | existing spotsh
-                                                  instance if running
-  -v                                            | false; show VPN diagnostics
-  VPN flags can appear before or after start/stop.
+Use vpn start with an Amazon Linux 2023 shell that supports UDP access.
+Use --instance-id ID to select the shell. Use vpn stop to restore local
+routing offline. The -v flag shows diagnostics and can appear before or
+after either action.
+
+Use terminate --instance-id ID to terminate an existing shell. If the
+selected shell has an active VPN session on this client, spotsh restores
+local routing before it terminates the shell.
 
 PRICEFLAGS:                                     | DEFAULT
   --types <instance_type>[,<instance_type>...]  | c5a.large,c5.large,\

@@ -21,10 +21,10 @@ func registeredBackends() []backend.Backend {
 	return []backend.Backend{spot.New()}
 }
 
-func (c *cli) selectBackend(explicit *string) error {
+func (c *cli) selectBackend() error {
 	id := spot.ID
-	if explicit != nil {
-		id = provider.ProviderID(*explicit)
+	if c.backendHint != nil {
+		id = provider.ProviderID(*c.backendHint)
 	} else {
 		file, err := config.GlobalFile()
 		if err != nil {
@@ -66,13 +66,9 @@ func (c *cli) loadAWSConfig(region provider.RegionID) (aws.Config, error) {
 }
 
 // legacyAWSConfig prepares the EC2 handlers that still use the AWS SDK config.
-func (c *cli) legacyAWSConfig(allowAll, checkUpgrade bool) (aws.Config, error) {
+func (c *cli) legacyAWSConfig() (aws.Config, error) {
 	region := c.region
-	if region == "all" {
-		if !allowAll {
-			return aws.Config{}, errAggregateRegion
-		}
-	} else {
+	if region != "all" {
 		var err error
 		region, err = c.backend.Provider.ResolveRegion(c.ctx, region)
 		if err != nil {
@@ -83,7 +79,7 @@ func (c *cli) legacyAWSConfig(allowAll, checkUpgrade bool) (aws.Config, error) {
 	if err != nil {
 		return aws.Config{}, err
 	}
-	if checkUpgrade && c.checkUpgrade != nil {
+	if c.checkUpgrade != nil {
 		c.checkUpgrade()
 	}
 	return cfg, nil

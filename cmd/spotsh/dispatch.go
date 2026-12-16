@@ -30,6 +30,7 @@ type cli struct {
 	ctx          context.Context
 	backends     []backend.Backend
 	backend      backend.Backend
+	backendHint  *string
 	region       provider.RegionID
 	in           io.Reader
 	out, errOut  io.Writer
@@ -56,16 +57,16 @@ func init() {
 		{name: "terminate", summary: "Terminate an existing shell", run: (*cli).terminateMain},
 		{name: "upgrade", summary: "Upgrade spotsh", run: (*cli).upgradeMain, independent: true},
 		{name: "version", summary: "Print the spotsh version", run: (*cli).versionMain, independent: true},
-		{name: "vpn", summary: "Start or stop WireGuard VPN", run: (*cli).vpnMain},
+		{name: "vpn", summary: "Start or stop WireGuard VPN", run: (*cli).vpnMain, independent: true},
 		{name: "image", summary: "Capture an image with --name and optional --desc", run: (*cli).imageMain},
 	}
 }
 
 func (c cli) run(args []string) error {
 	f := c.flagSet("spotsh")
-	var backendID *string
+	c.backendHint = nil
 	f.Func("backend", "Compute backend ID", func(id string) error {
-		backendID = &id
+		c.backendHint = &id
 		return nil
 	})
 	region := f.String("region", "", "Region, or all for info and price")
@@ -81,7 +82,7 @@ func (c cli) run(args []string) error {
 	c.region = provider.RegionID(*region)
 
 	if len(args) == 0 {
-		if err := c.selectBackend(backendID); err != nil {
+		if err := c.selectBackend(); err != nil {
 			return err
 		}
 		return c.connectSSH("", "", nil, true)
@@ -92,13 +93,13 @@ func (c cli) run(args []string) error {
 			continue
 		}
 		if !cmd.independent {
-			if err := c.selectBackend(backendID); err != nil {
+			if err := c.selectBackend(); err != nil {
 				return err
 			}
 		}
 		return cmd.run(&c, args)
 	}
-	if err := c.selectBackend(backendID); err != nil {
+	if err := c.selectBackend(); err != nil {
 		return err
 	}
 	if err := c.helpMain(nil); err != nil {

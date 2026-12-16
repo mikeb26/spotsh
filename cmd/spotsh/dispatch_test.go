@@ -155,6 +155,12 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 			t.Fatalf("wrong launch flags for %s:\n%s", tt.id, out)
 		}
 
+		for _, text := range []string{"image --name NAME", "Amazon Linux 2023", "routing offline", "terminate --instance-id ID"} {
+			if !strings.Contains(out.String(), text) {
+				t.Errorf("help for %s is missing %q", tt.id, text)
+			}
+		}
+
 		for _, name := range []string{"config", "info", "ls", "launch", "price", "ssh", "scp", "terminate", "upgrade", "version", "vpn", "image"} {
 			errOut.Reset()
 			if err := c.run(append(slices.Clone(prefix), name, "--help")); !errors.Is(err, flag.ErrHelp) {

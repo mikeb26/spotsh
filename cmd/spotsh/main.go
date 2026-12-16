@@ -15,12 +15,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
-	"github.com/mikeb26/spotsh/ssh"
 )
 
 func (c *cli) infoMain(args []string) error {
@@ -171,23 +169,6 @@ func (c *cli) terminateMain(args []string) error {
 	return spot.TerminateInstance(awsCfg, selectedInstance.InstanceId)
 }
 
-func (c *cli) sshMain(args []string) error {
-	return c.sshCommon(false, args)
-}
-
-func (c *cli) scpMain(args []string) error {
-	dest, args, err := c.prepareDestination("spotsh scp", false, args)
-	if err != nil {
-		return err
-	}
-
-	if err := ssh.ExecSCP(dest, args, os.Stdout); err != nil {
-		return fmt.Errorf("failed to exec scp: %w", err)
-	}
-
-	return nil
-}
-
 func (c *cli) imageMain(args []string) error {
 	var name, desc, instanceId string
 	f := c.flagSet("spotsh image")
@@ -223,23 +204,6 @@ func (c *cli) imageMain(args []string) error {
 		selectedInstance.InstanceId)
 
 	return nil
-}
-
-func (c *cli) prepareDestination(cmdName string, canLaunch bool, args []string) (ssh.Destination, []string, error) {
-	id, args, err := c.parseInstanceArgs(cmdName, args)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	awsCfg, err := c.legacyAWSConfig(false, true)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	selectedInstance, err := selectShell(awsCfg, canLaunch, id)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	dest, err := spot.PrepareInstanceSSH(context.Background(), awsCfg, spotsh.InstanceID(selectedInstance.InstanceId))
-	return dest, args, err
 }
 
 func (c *cli) parseInstanceArgs(cmdName string, args []string) (string, []string, error) {
@@ -311,17 +275,6 @@ func selectShell(awsCfg aws.Config, canLaunch bool,
 			instanceId)
 	}
 	return selectedInstance, nil
-}
-
-func (c *cli) sshCommon(canLaunch bool, args []string) error {
-	dest, args, err := c.prepareDestination("spotsh ssh", canLaunch, args)
-	if err != nil {
-		return err
-	}
-	if err := ssh.Exec(dest, args, os.Stderr); err != nil {
-		return fmt.Errorf("failed to exec ssh: %w", err)
-	}
-	return nil
 }
 
 func newLaunchArgsFromSettings(region provider.RegionID) (*spot.LaunchEc2SpotArgs, error) {

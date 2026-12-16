@@ -84,7 +84,7 @@ func (c cli) run(args []string) error {
 		if err := c.selectBackend(backendID); err != nil {
 			return err
 		}
-		return c.sshCommon(true, nil)
+		return c.connectSSH("", "", nil, true)
 	}
 	name, args := args[0], args[1:]
 	for _, cmd := range commands {

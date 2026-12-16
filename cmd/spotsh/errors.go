@@ -7,6 +7,8 @@ package main
 import "errors"
 
 var (
+	errNoInstances             = errors.New("no spotsh instances")
+	errAmbiguousInstances      = errors.New("multiple spotsh instances found, choose one with --instance-id")
 	errAggregateRegion         = errors.New("--region all is only supported for info and price")
 	errMissingAMINameFlag      = errors.New("--name must be specified when creating an AMI")
 	errNoRunningInstances      = errors.New("No spotsh instances running")

@@ -5,56 +5,64 @@
 package main
 
 import (
-	"context"
 	"fmt"
-	"os"
 
 	"github.com/mikeb26/spotsh"
-	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/ssh"
 )
 
 func (c *cli) sshMain(args []string) error {
-	return c.sshCommon(false, args)
+	f := c.flagSet("spotsh ssh")
+	id := f.String("instance-id", "", "ID of the shell to connect to")
+	user := f.String("user", "", "SSH login user (defaults to the backend's user)")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	return c.connectSSH(spotsh.InstanceID(*id), *user, f.Args(), false)
 }
 
-func (c *cli) scpMain(args []string) error {
-	dest, args, err := c.prepareDestination("spotsh scp", false, args)
+func (c *cli) connectSSH(id spotsh.InstanceID, user string, command []string, autoLaunch bool) error {
+	dest, err := c.prepareDestination(id, autoLaunch)
 	if err != nil {
 		return err
 	}
-
-	if err := ssh.ExecSCP(dest, args, os.Stdout); err != nil {
-		return fmt.Errorf("failed to exec scp: %w", err)
+	if user != "" {
+		dest.User = user
 	}
-
-	return nil
-}
-
-func (c *cli) prepareDestination(cmdName string, canLaunch bool, args []string) (ssh.Destination, []string, error) {
-	id, args, err := c.parseInstanceArgs(cmdName, args)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	awsCfg, err := c.legacyAWSConfig(false, true)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	selectedInstance, err := selectShell(awsCfg, canLaunch, id)
-	if err != nil {
-		return ssh.Destination{}, nil, err
-	}
-	dest, err := spot.PrepareInstanceSSH(context.Background(), awsCfg, spotsh.InstanceID(selectedInstance.InstanceId))
-	return dest, args, err
-}
-
-func (c *cli) sshCommon(canLaunch bool, args []string) error {
-	dest, args, err := c.prepareDestination("spotsh ssh", canLaunch, args)
-	if err != nil {
-		return err
-	}
-	if err := ssh.Exec(dest, args, os.Stderr); err != nil {
+	if err := ssh.Exec(dest, command, c.errOut); err != nil {
 		return fmt.Errorf("failed to exec ssh: %w", err)
 	}
 	return nil
+}
+
+func (c *cli) scpMain(args []string) error {
+	f := c.flagSet("spotsh scp")
+	id := f.String("instance-id", "", "ID of the shell to copy files to or from")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+
+	dest, err := c.prepareDestination(spotsh.InstanceID(*id), false)
+	if err != nil {
+		return err
+	}
+	if err := ssh.ExecSCP(dest, f.Args(), c.out); err != nil {
+		return fmt.Errorf("failed to exec scp: %w", err)
+	}
+	return nil
+}
+
+func (c *cli) prepareDestination(id spotsh.InstanceID, autoLaunch bool) (ssh.Destination, error) {
+	instance, _, err := c.selectInstance(id, autoLaunch)
+	if err != nil {
+		return ssh.Destination{}, err
+	}
+	if err := c.ctx.Err(); err != nil {
+		return ssh.Destination{}, err
+	}
+	dest, err := instance.PrepareSSH(c.ctx)
+	if err != nil {
+		return ssh.Destination{}, err
+	}
+	return dest, c.ctx.Err()
 }

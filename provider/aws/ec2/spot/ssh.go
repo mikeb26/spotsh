@@ -15,17 +15,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"github.com/mikeb26/spotsh"
 	providerec2 "github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/ssh"
 )
-
-// PrepareInstanceSSH connects the legacy selector's regional configuration
-// and instance ID to the Spot instance's SSH preparation.
-func PrepareInstanceSSH(ctx context.Context, cfg aws.Config, id spotsh.InstanceID) (ssh.Destination, error) {
-	inst := instance{cfg: cfg, description: types.Instance{InstanceId: aws.String(string(id))}}
-	return inst.PrepareSSH(ctx)
-}
 
 type sshReadiness struct {
 	probe               func(context.Context, ssh.Destination, io.Writer) (bool, error)

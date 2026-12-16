@@ -44,7 +44,7 @@ func (c *cli) vpnMain(args []string) error {
 		return err
 	}
 	fmt.Fprintf(c.errOut, "Selecting or launching spot instance...\n")
-	selectedResult, err := selectOrLaunch(awsCfg, false, instanceID)
+	selectedResult, err := selectLegacyInstance(awsCfg, instanceID)
 	if err != nil {
 		if action == "stop" {
 			return fmt.Errorf("VPN client stopped locally, but instance lookup failed (tag not updated): %w", err)

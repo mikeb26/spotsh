@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -15,7 +14,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -149,7 +147,7 @@ func (c *cli) terminateMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	selectedInstance, err := selectOrLaunch(awsCfg, false, id)
+	selectedInstance, err := selectLegacyInstance(awsCfg, id)
 	if err != nil {
 		return err
 	}
@@ -189,7 +187,7 @@ func (c *cli) imageMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	selectedInstance, err := selectOrLaunch(awsCfg, false, instanceId)
+	selectedInstance, err := selectLegacyInstance(awsCfg, instanceId)
 	if err != nil {
 		return err
 	}
@@ -215,39 +213,11 @@ func (c *cli) parseInstanceArgs(cmdName string, args []string) (string, []string
 	return *id, f.Args(), nil
 }
 
-func selectOrLaunch(awsCfg aws.Config, canLaunch bool, instanceId string) (*spot.LaunchEc2SpotResult, error) {
-	selectedInstance, err := selectShell(awsCfg, canLaunch, instanceId)
-	if err != nil {
-		return nil, err
-	}
-	if selectedInstance.LocalKeyFile == "" {
-		return nil, fmt.Errorf("Could not find local ssh key for instance w/ id %v", selectedInstance.InstanceId)
-	}
-	return selectedInstance, nil
-}
-
-func selectShell(awsCfg aws.Config, canLaunch bool,
-	instanceId string) (*spot.LaunchEc2SpotResult, error) {
-
-	launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg,
-		ec2.DefaultTagPrefix)
+// selectLegacyInstance serves the EC2 commands pending migration to the shared selector.
+func selectLegacyInstance(awsCfg aws.Config, instanceId string) (*spot.LaunchEc2SpotResult, error) {
+	launchResults, err := spot.LookupEc2Spot(context.Background(), awsCfg, ec2.DefaultTagPrefix)
 	if err == nil && len(launchResults) == 0 {
-		if canLaunch {
-			launchArgs, err := newLaunchArgsFromSettings(provider.RegionID(awsCfg.Region))
-			if err != nil {
-				return nil, err
-			}
-			var newLaunchResult spot.LaunchEc2SpotResult
-
-			fmt.Fprintf(os.Stderr, "Launching new spot instance in %v...\n",
-				awsCfg.Region)
-
-			ctx := context.Background()
-			newLaunchResult, err = spot.LaunchEc2Spot(ctx, awsCfg, launchArgs)
-			launchResults = append(launchResults, newLaunchResult)
-		} else {
-			err = errNoRunningInstances
-		}
+		err = errNoRunningInstances
 	}
 	if err != nil {
 		return nil, fmt.Errorf("Failed to lookup/launch instance: %w", err)
@@ -256,42 +226,20 @@ func selectShell(awsCfg aws.Config, canLaunch bool,
 	if len(launchResults) > 1 && instanceId == "" {
 		errStr := "Multiple spotsh instances found; please disambiguate w/ --instance-id:"
 		for _, lr := range launchResults {
-			errStr = fmt.Sprintf("%v\n\t%v:%v", errStr, lr.InstanceId,
-				lr.PublicIp)
+			errStr = fmt.Sprintf("%v\n\t%v:%v", errStr, lr.InstanceId, lr.PublicIp)
 		}
 		return nil, fmt.Errorf("%v", errStr)
 	}
 
-	var selectedInstance *spot.LaunchEc2SpotResult
 	for idx, lr := range launchResults {
 		if instanceId == "" || instanceId == lr.InstanceId {
-			selectedInstance = &launchResults[idx]
-			break
+			if lr.LocalKeyFile == "" {
+				return nil, fmt.Errorf("Could not find local ssh key for instance w/ id %v", lr.InstanceId)
+			}
+			return &launchResults[idx], nil
 		}
 	}
-
-	if selectedInstance == nil {
-		return nil, fmt.Errorf("Could not find spotsh instance w/ id %v",
-			instanceId)
-	}
-	return selectedInstance, nil
-}
-
-func newLaunchArgsFromSettings(region provider.RegionID) (*spot.LaunchEc2SpotArgs, error) {
-	args, err := spot.LocalLaunchDefaults(region)
-	if err != nil {
-		return nil, err
-	}
-	file, err := config.GlobalFile()
-	if err != nil {
-		return nil, err
-	}
-	settings, err := file.Load()
-	if err != nil {
-		return nil, err
-	}
-	args.Os = settings.OperatingSystem()
-	return &args, nil
+	return nil, fmt.Errorf("Could not find spotsh instance w/ id %v", instanceId)
 }
 
 func (c *cli) priceMain(args []string) error {

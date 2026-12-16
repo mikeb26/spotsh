@@ -13,18 +13,20 @@ any registered backend editor. Use --region before config to hint which
 region to edit. Use config --default-backend ID to save the default backend
 without opening any editors.
 
-By default when command is not specified spotsh will attempt to ssh to
-an existing spot shell instance. If a spot shell instance does not
-exist, it will be created. The OpenSSH ssh and scp clients are located
+With no command, spotsh connects to the sole pending, running, suspending,
+or suspended shell in the selected region. If none qualifies, it launches
+a shell with the saved OS and backend defaults. If several qualify, use
+ssh --instance-id ID to choose one.
+
+The ssh and scp commands select an existing shell. Use --instance-id ID
+for an exact lookup. With no ID, the region must contain a single shell.
+SSH accepts --user USER to override the backend's login user. Put remote
+commands or scp options after -- to pass them to the local OpenSSH client
 on PATH.
 
-SSH and SCP wait for the instance's public IP address and SSH port.
-If the port times out, spotsh checks whether its security group allows
-SSH from your public IP and adds a rule if needed.
-
-SSHFLAGS:                                       | DEFAULT
-  --instance-id <EC2_instance_id>               | existing spotsh
-                                                  instance if running
+For EC2 Spot, SSH and SCP wait for the instance's public IP address and
+SSH port. If the port times out, spotsh checks whether its security group
+allows SSH from your public IP and adds a rule if needed.
 
 VPNFLAGS:                                       | DEFAULT
   --instance-id <EC2_instance_id>               | existing spotsh
@@ -73,14 +75,13 @@ OPERATING_SYSTEM:
 SCP_ARGS:
   With 1 exception SCP_ARGS are passed directly to scp. See SCP(1) for
   more detail. The exception is user@host replacement. spotsh defines
-  a special variable, {s}, which can be used in any SCP_ARGS. Spot
-  shell will replace all instances of {s} with the spot instance's
-  user and public ip address before passing the argument to scp. For
-  example, to copy a local file /tmp/foo to the spot instance:
+  a special variable, {s}, which can be used in any SCP_ARGS. spotsh
+  replaces each {s} with the prepared SSH address before passing
+  the argument to scp. To copy a local file /tmp/foo to the shell:
   
     $ spotsh scp -- /tmp/foo {s}:/tmp/foo
 
-  To recursively copy the contents of /var/log from the spot instance
+  To recursively copy the contents of /var/log from the shell
   locally:
   
     $ spotsh scp -- -rp {s}:/var/log /tmp/spotlogs

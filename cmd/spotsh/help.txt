@@ -1,27 +1,8 @@
-spotsh - Spot Shell
 
-  Utility for creating/terminating/ssh'ing to an EC2 spot instance
-
-Usage:
-  spotsh [<GLOBALFLAGS>] [<command>]
-
-Available Commands:
-  config                         Set spotsh default preferences
-  help                           This help screen
-  info [<INFOFLAGS>]             List spot shell instances, security
-                                 groups, and/or available key pairs
-  launch [<LAUNCHFLAGS>]         Launch a new spot shell instance
-  price [<PRICEFLAGS>]           Display spot prices and placement scores
-  ssh [<SSHFLAGS>]               ssh to an existing spot shell instance
-  scp [<SSHFLAGS>] -- <SCP_ARGS> scp to/from an existing spot shell
-                                 instance
-  terminate [<SSHFLAGS>]         Terminate an existing spot shell
-                                 instance
-  upgrade                        Upgrade to the latest version of spotsh
-  version                        Print spotsh's version string
-  vpn [<VPNFLAGS>] start         Start VPN session to a spot shell instance
-  vpn [<VPNFLAGS>] stop          Teardown local VPN before updating instance tag
-  image [<IMAGEFLAGS>]           Create an AMI from an existing spot shell instance
+Place global flags before the command. Use --help after a command to see its flags.
+Backend selection uses --backend, the saved default, then aws/ec2/spot.
+The region defaults to the selected backend's saved region or its vendor default.
+Use --region all with info or price.
 
 By default when command is not specified spotsh will attempt to ssh to
 an existing spot shell instance. If a spot shell instance does not
@@ -41,29 +22,6 @@ VPNFLAGS:                                       | DEFAULT
                                                   instance if running
   -v                                            | false; show VPN diagnostics
   VPN flags can appear before or after start/stop.
-
-LAUNCHFLAGS:                                    | DEFAULT
-  --os <OPERATING_SYSTEM>                       | amzn2
-  --ami <ami_id>                                | latest amzn2 AMI id
-  --ami-name <ami_name>                         | ignored
-  --key <keypair_name>                          | spotsh.<your_aws_region>
-  
-  --sgid <security_group_id>                    | default VPC's default
-                                                  security group
-  --role <iam_role_name>                        | none
-  --initcmd <initial_cmd_to_run>                | none
-  --azs <az_name>[,<az_name>...]                | all availability zones
-                                                  in the selected VPC
-  --types <instance_type>[,<instance_type>...]  | c5a.large,c5.large,\
-                                                  c6i.large,c6a.large
-  --spotprice <maximum_spot_price>              | 0.08 which represents
-                                                  $0.08/hour
-  --user <username_to_ssh_as>                   | os's default user
-
-GLOBALFLAGS:                                    | DEFAULT
-  --region <aws_region>                         | same default as set by
-                                                  'aws configure'
-  --region all (price cmd only)                 | n/a
 
 PRICEFLAGS:                                     | DEFAULT
   --types <instance_type>[,<instance_type>...]  | c5a.large,c5.large,\

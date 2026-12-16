@@ -5,7 +5,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 
 ## Repository layout
 - `.github/ISSUE_TEMPLATE/`: GitHub issue forms for bugs, feature requests, and documentation.
-- `cmd/spotsh/`: CLI entrypoint and subcommands. Embeds `help.txt` and `version.txt`.
+- `cmd/spotsh/`: CLI entrypoint and subcommands. `dispatch.go` uses one table for help and dispatch, including the `ls` alias. `backend.go` registers and selects backends. Pass `--backend` and `--region` before the command. Run `spotsh --help` or `spotsh COMMAND --help` without AWS credentials.
 - `internal/config/` defines global settings, per-provider file paths, and atomic JSON reads and edits. Use `config.Dir()` for the `spotsh` directory under `os.UserConfigDir()`.
 - `ssh/`: Prepared SSH destinations, direct TCP probes, and local OpenSSH client invocation. Providers with direct connections can call `ssh.Probe` during preparation. Providers using a proxy should skip the probe.
 - `vpn/`: WireGuard key handling, remote setup, local routing and teardown, and embedded scripts. Use `StartSession` and `StopSession` for local session tracking and `StopSessionFor` before terminating a matching instance. The local record is `vpn-session.json` under `config.Dir()`.

@@ -7,6 +7,7 @@ package main
 import "errors"
 
 var (
+	errAggregateRegion          = errors.New("--region all is only supported for info and price")
 	errConflictingAMIFlags      = errors.New("--ami and --ami-name are mutually exclusive; choose one but not both flags simultaneously")
 	errConflictingOSAndAMIFlags = errors.New("--os is mutually exclusive with --ami or --ami-name; choose one only")
 	errMissingAMIUserFlag       = errors.New("--user must be specified when launching by AMI id or AMI name so that spotsh knows which user to ssh as in the future")

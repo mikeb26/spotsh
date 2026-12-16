@@ -37,10 +37,10 @@ type Prefs struct {
 	securityGroup string
 }
 
-func infoMain(awsCfg aws.Config, args []string) error {
+func (c *cli) infoMain(args []string) error {
 
 	var instances, vpcs, images, keys, all bool
-	f := flag.NewFlagSet("spotsh info", flag.ContinueOnError)
+	f := c.flagSet("spotsh info")
 	f.BoolVar(&instances, "instances", true, "Display spot shell instances")
 	f.BoolVar(&vpcs, "vpcs", false, "Display VPCs")
 	f.BoolVar(&images, "images", false, "Display AMIs")
@@ -57,6 +57,14 @@ func infoMain(awsCfg aws.Config, args []string) error {
 		vpcs = true
 		images = true
 		keys = true
+	}
+
+	if !instances && !vpcs && !keys && !images {
+		return nil
+	}
+	awsCfg, err := c.legacyAWSConfig(true, true)
+	if err != nil {
+		return err
 	}
 
 	if instances {
@@ -148,86 +156,79 @@ func infoMain(awsCfg aws.Config, args []string) error {
 	return nil
 }
 
-func launchMain(awsCfg aws.Config, args []string) error {
-	launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
-	if err != nil {
+func (c *cli) launchMain(args []string) error {
+	var flags launchFlags
+	f := c.launchFlagSet(&flags)
+	if err := f.Parse(args); err != nil {
 		return err
 	}
 
-	var os string
-	var azList string
-	var user string
-
-	f := flag.NewFlagSet("spotsh launch", flag.ContinueOnError)
-	f.StringVar(&os, "os", "", "Operating System; e.g. amzn2")
-	f.StringVar(&launchArgs.AmiId, "ami", launchArgs.AmiId,
-		"Amazon Machine Image id")
-	f.StringVar(&launchArgs.AmiName, "ami-name", launchArgs.AmiName,
-		"Name of an Amazon Machine Image")
-	f.StringVar(&user, "user", user, "username to ssh as")
-	f.StringVar(&launchArgs.KeyPair, "key", launchArgs.KeyPair, "EC2 keypair")
-	f.StringVar(&launchArgs.SecurityGroupId, "sgid", launchArgs.SecurityGroupId,
-		"Security Group Id")
-	f.StringVar(&launchArgs.AttachRoleName, "role", launchArgs.AttachRoleName,
-		"IAM Role to attach to instance")
-	f.StringVar(&launchArgs.InitCmd, "initcmd", launchArgs.InitCmd,
-		"Initial command to run in the instance")
-	f.StringVar(&azList, "azs", "",
-		"Availability zones to launch in; e.g. us-east-2a,us-east-2b")
-	iTypeList := iTypeSlice2String(launchArgs.InstanceTypes)
-	f.StringVar(&iTypeList, "types", iTypeList, "Instance types")
-	f.StringVar(&launchArgs.MaxSpotPrice, "spotprice", launchArgs.MaxSpotPrice,
-		"Maximum spot price to pay")
-	err = f.Parse(args)
-	if err != nil {
-		return err
+	usesAMI := flags.AmiId != "" || flags.AmiName != ""
+	if flags.AmiId != "" && flags.AmiName != "" {
+		return errConflictingAMIFlags
 	}
-	launchArgs.User = user
-
-	launchArgs.InstanceTypes = string2iTypeSlice(iTypeList)
-	launchArgs.AzNames = string2StringSlice(azList)
-	if launchArgs.AmiId != "" || launchArgs.AmiName != "" {
-		if launchArgs.AmiId != "" && launchArgs.AmiName != "" {
-			return errConflictingAMIFlags
-		}
-		if os != "" {
-			return errConflictingOSAndAMIFlags
-		}
-		if launchArgs.User == "" {
-			amiUser, err := ec2.GetAmiUser(awsCfg, launchArgs.AmiId,
-				launchArgs.AmiName)
-			if err == nil && amiUser != "" {
-				launchArgs.User = amiUser
+	if usesAMI && flags.osName != "" {
+		return errConflictingOSAndAMIFlags
+	}
+	if !usesAMI && flags.User != "" {
+		return errUnexpectedUserFlag
+	}
+	if flags.osName != "" {
+		flags.Os = spotsh.OsFromString(flags.osName)
+		if flags.Os == spotsh.OsInvalid {
+			var message strings.Builder
+			fmt.Fprintf(&message, "unrecognized OS '%v'. Known OS are below:\n", flags.osName)
+			for _, known := range flags.Os.Values() {
+				fmt.Fprintf(&message, "\t%v\n", known.String())
 			}
+			return errors.New(message.String())
 		}
-		if launchArgs.User == "" {
+	}
+
+	awsCfg, err := c.legacyAWSConfig(false, true)
+	if err != nil {
+		return err
+	}
+	defaults, err := newLaunchArgsFromPrefs(awsCfg)
+	if err != nil {
+		return err
+	}
+
+	launchArgs := &flags.LaunchEc2SpotArgs
+	if flags.osName == "" {
+		launchArgs.Os = defaults.Os
+	}
+	launchArgs.RootVolSizeInGiB = defaults.RootVolSizeInGiB
+	launchArgs.KeyPair = defaults.KeyPair
+	launchArgs.SecurityGroupId = defaults.SecurityGroupId
+	launchArgs.InstanceTypes = defaults.InstanceTypes
+	launchArgs.MaxSpotPrice = defaults.MaxSpotPrice
+	f.Visit(func(option *flag.Flag) {
+		switch option.Name {
+		case "key":
+			launchArgs.KeyPair = flags.keyPair
+		case "sgid":
+			launchArgs.SecurityGroupId = flags.securityGroup
+		case "types":
+			launchArgs.InstanceTypes = string2iTypeSlice(flags.typeList)
+		case "spotprice":
+			launchArgs.MaxSpotPrice = flags.maxPrice
+		}
+	})
+	launchArgs.AzNames = string2StringSlice(flags.azList)
+	if usesAMI && launchArgs.User == "" {
+		amiUser, err := ec2.GetAmiUser(awsCfg, launchArgs.AmiId, launchArgs.AmiName)
+		if err != nil || amiUser == "" {
 			return errMissingAMIUserFlag
 		}
-	} else {
-		if os != "" {
-			launchArgs.Os = spotsh.OsFromString(os)
-			if launchArgs.Os == spotsh.OsInvalid {
-				var sb strings.Builder
-				sb.WriteString(fmt.Sprintf("unrecognized OS '%v'. Known OS are below:\n", os))
-				for _, tmpOs := range launchArgs.Os.Values() {
-					sb.WriteString(fmt.Sprintf("\t%v\n", tmpOs.String()))
-				}
-				return errors.New(sb.String())
-			}
-		}
-		if user != "" {
-			return errUnexpectedUserFlag
-		}
+		launchArgs.User = amiUser
 	}
 
-	ctx := context.Background()
-	launchResult, err := spot.LaunchEc2Spot(ctx, awsCfg, launchArgs)
+	launchResult, err := spot.LaunchEc2Spot(c.ctx, awsCfg, launchArgs)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Launched %v (%v@%v)\n", launchResult.InstanceId,
-		launchResult.User, launchResult.PublicIp)
-
+	fmt.Printf("Launched %v (%v@%v)\n", launchResult.InstanceId, launchResult.User, launchResult.PublicIp)
 	return nil
 }
 
@@ -282,8 +283,12 @@ func stringSlice2iTypeSlice(iTypesStr []string) []types.InstanceType {
 	return iTypes
 }
 
-func terminateMain(awsCfg aws.Config, args []string) error {
-	id, _, err := parseInstanceArgs("spotsh terminate", args)
+func (c *cli) terminateMain(args []string) error {
+	id, _, err := c.parseInstanceArgs("spotsh terminate", args)
+	if err != nil {
+		return err
+	}
+	awsCfg, err := c.legacyAWSConfig(false, true)
 	if err != nil {
 		return err
 	}
@@ -307,12 +312,12 @@ func terminateMain(awsCfg aws.Config, args []string) error {
 	return spot.TerminateInstance(awsCfg, selectedInstance.InstanceId)
 }
 
-func sshMain(awsCfg aws.Config, args []string) error {
-	return sshCommon(awsCfg, false, args)
+func (c *cli) sshMain(args []string) error {
+	return c.sshCommon(false, args)
 }
 
-func scpMain(awsCfg aws.Config, args []string) error {
-	dest, args, err := prepareDestination(awsCfg, "spotsh scp", false, args)
+func (c *cli) scpMain(args []string) error {
+	dest, args, err := c.prepareDestination("spotsh scp", false, args)
 	if err != nil {
 		return err
 	}
@@ -324,9 +329,9 @@ func scpMain(awsCfg aws.Config, args []string) error {
 	return nil
 }
 
-func imageMain(awsCfg aws.Config, args []string) error {
+func (c *cli) imageMain(args []string) error {
 	var name, desc, instanceId string
-	f := flag.NewFlagSet("spotsh image", flag.ContinueOnError)
+	f := c.flagSet("spotsh image")
 	f.StringVar(&name, "name", "", "The name of the AMI to be created")
 	f.StringVar(&desc, "desc", "", "The description of the AMI to be created")
 	f.StringVar(&instanceId, "instance-id", "", "EC2 instance id")
@@ -340,6 +345,10 @@ func imageMain(awsCfg aws.Config, args []string) error {
 		return errMissingAMINameFlag
 	}
 
+	awsCfg, err := c.legacyAWSConfig(false, true)
+	if err != nil {
+		return err
+	}
 	selectedInstance, err := selectOrLaunch(awsCfg, false, instanceId)
 	if err != nil {
 		return err
@@ -357,8 +366,12 @@ func imageMain(awsCfg aws.Config, args []string) error {
 	return nil
 }
 
-func prepareDestination(awsCfg aws.Config, cmdName string, canLaunch bool, args []string) (ssh.Destination, []string, error) {
-	id, args, err := parseInstanceArgs(cmdName, args)
+func (c *cli) prepareDestination(cmdName string, canLaunch bool, args []string) (ssh.Destination, []string, error) {
+	id, args, err := c.parseInstanceArgs(cmdName, args)
+	if err != nil {
+		return ssh.Destination{}, nil, err
+	}
+	awsCfg, err := c.legacyAWSConfig(false, true)
 	if err != nil {
 		return ssh.Destination{}, nil, err
 	}
@@ -370,8 +383,8 @@ func prepareDestination(awsCfg aws.Config, cmdName string, canLaunch bool, args 
 	return dest, args, err
 }
 
-func parseInstanceArgs(cmdName string, args []string) (string, []string, error) {
-	f := flag.NewFlagSet(cmdName, flag.ContinueOnError)
+func (c *cli) parseInstanceArgs(cmdName string, args []string) (string, []string, error) {
+	f := c.flagSet(cmdName)
 	id := f.String("instance-id", "", "EC2 instance id")
 	if err := f.Parse(args); err != nil {
 		return "", nil, err
@@ -441,8 +454,8 @@ func selectShell(awsCfg aws.Config, canLaunch bool,
 	return selectedInstance, nil
 }
 
-func sshCommon(awsCfg aws.Config, canLaunch bool, args []string) error {
-	dest, args, err := prepareDestination(awsCfg, "spotsh ssh", canLaunch, args)
+func (c *cli) sshCommon(canLaunch bool, args []string) error {
+	dest, args, err := c.prepareDestination("spotsh ssh", canLaunch, args)
 	if err != nil {
 		return err
 	}
@@ -503,12 +516,19 @@ func newLaunchArgsFromPrefs(awsCfg aws.Config) (*spot.LaunchEc2SpotArgs, error) 
 	return launchArgs, nil
 }
 
-func configMain(awsCfg aws.Config, args []string) error {
+func (c *cli) configMain(args []string) error {
+	if err := c.flagSet("spotsh config").Parse(args); err != nil {
+		return err
+	}
+	awsCfg, err := c.loadAWSConfig(c.region)
+	if err != nil {
+		return err
+	}
 	configDir, err := config.Dir()
 	if err != nil {
 		return err
 	}
-	err = prefsMain(awsCfg, args)
+	err = prefsMain(awsCfg)
 	if err != nil {
 		return err
 	}
@@ -522,7 +542,7 @@ func configMain(awsCfg aws.Config, args []string) error {
 	return err
 }
 
-func prefsMain(awsCfg aws.Config, args []string) error {
+func prefsMain(awsCfg aws.Config) error {
 	configFilePath, err := config.LegacyPath()
 	if err != nil {
 		return err
@@ -692,27 +712,34 @@ func prefsMain(awsCfg aws.Config, args []string) error {
 	return config.File[Prefs]{Path: configFilePath}.Save(*prefs)
 }
 
-func priceMain(awsCfg aws.Config, args []string) error {
-	launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
-	if err != nil {
-		return err
-	}
-
+func (c *cli) priceMain(args []string) error {
 	var allAzs, sortVCPU bool
-	f := flag.NewFlagSet("spotsh price", flag.ContinueOnError)
-	iTypeList := iTypeSlice2String(spot.DefaultInstanceTypes)
-	if len(launchArgs.InstanceTypes) > 0 {
-		iTypeList = iTypeSlice2String(launchArgs.InstanceTypes)
-	}
-	f.StringVar(&iTypeList, "types", iTypeList, "Instance types")
+	var iTypes []types.InstanceType
+	f := c.flagSet("spotsh price")
+	f.Func("types", "Comma-separated instance types (uses saved types when omitted)", func(value string) error {
+		iTypes = string2iTypeSlice(value)
+		return nil
+	})
 	f.BoolVar(&allAzs, "all-azs", false, "Display spot prices for all availability zones")
 	f.BoolVar(&sortVCPU, "sort-vcpu", false, "Sort by per-vCPU spot price")
-	err = f.Parse(args)
-	if err != nil {
+	if err := f.Parse(args); err != nil {
 		return err
 	}
 
-	iTypes := string2iTypeSlice(iTypeList)
+	awsCfg, err := c.legacyAWSConfig(true, true)
+	if err != nil {
+		return err
+	}
+	if iTypes == nil {
+		launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
+		if err != nil {
+			return err
+		}
+		iTypes = launchArgs.InstanceTypes
+		if len(iTypes) == 0 {
+			iTypes = spot.DefaultInstanceTypes
+		}
+	}
 	lookupResult, err := spot.LookupEc2SpotPrices(awsCfg, iTypes)
 	if err != nil {
 		return err

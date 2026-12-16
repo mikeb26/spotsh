@@ -25,8 +25,8 @@ import (
 
 const vpnTagTimeout = 30 * time.Second
 
-func vpnMain(awsCfg aws.Config, args []string) error {
-	instanceID, action, verbose, err := parseVpnArgs(args, os.Stderr)
+func (c *cli) vpnMain(args []string) error {
+	instanceID, action, verbose, err := parseVpnArgs(args, c.errOut)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,14 @@ func vpnMain(awsCfg aws.Config, args []string) error {
 			return err
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Selecting or launching spot instance...\n")
+	awsCfg, err := c.legacyAWSConfig(false, action != "stop")
+	if err != nil {
+		if action == "stop" {
+			return fmt.Errorf("VPN client stopped locally, but AWS setup failed (tag not updated): %w", err)
+		}
+		return err
+	}
+	fmt.Fprintf(c.errOut, "Selecting or launching spot instance...\n")
 	selectedResult, err := selectOrLaunch(awsCfg, false, instanceID)
 	if err != nil {
 		if action == "stop" {

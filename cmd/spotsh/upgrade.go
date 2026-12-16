@@ -19,15 +19,16 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
 )
 
 const BrewVersionSuffix = "b"
 
 const latestReleaseURL = "https://api.github.com/repos/mikeb26/spotsh/releases/latest"
 
-func upgradeMain(awsCfg aws.Config, args []string) error {
+func (c *cli) upgradeMain(args []string) error {
+	if err := c.flagSet("spotsh upgrade").Parse(args); err != nil {
+		return err
+	}
 	if versionText == DevVersionText {
 		fmt.Fprintf(os.Stderr, "Skipping spotsh upgrade on development version\n")
 		return nil

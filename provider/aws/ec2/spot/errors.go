@@ -7,9 +7,10 @@ package spot
 import "errors"
 
 var (
-	errInstanceNotFound  = errors.New("managed instance not found")
-	errMissingInstanceID = errors.New("missing EC2 instance ID")
-	errNoEC2Region       = errors.New("no EC2 region configured, specify a region or set a default")
-	errAllEC2Regions     = errors.New(`expected a single EC2 region, got "all"`)
-	errNoPriceTypes      = errors.New("Could not fetch spot prices: please specify 1 or more instance types")
+	errInstanceNotFound        = errors.New("managed instance not found")
+	errMissingInstanceID       = errors.New("missing EC2 instance ID")
+	errNoEC2Region             = errors.New("no EC2 region configured, specify a region or set a default")
+	errAllEC2Regions           = errors.New(`expected a single EC2 region, got "all"`)
+	errRepeatedPaginationToken = errors.New("repeated EC2 pagination token")
+	errNoPriceTypes            = errors.New("Could not fetch spot prices: please specify 1 or more instance types")
 )

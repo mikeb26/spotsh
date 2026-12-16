@@ -185,14 +185,37 @@ func TestSpotRegionQueriesOffline(t *testing.T) {
 				case "DescribeRegions":
 					respondSpotTestRegions(t, w, r)
 				case "DescribeSpotPriceHistory":
-					price := "0.04"
-					if region == spotTestWest {
-						price = "0.02"
+					price, zone, next := "0.08", "a", ""
+					switch token := r.Form.Get("NextToken"); token {
+					case "":
+						next = fmt.Sprintf("<nextToken>%s-prices</nextToken>", region)
+					case string(region) + "-prices":
+						price, zone = "0.04", "b"
+						if region == spotTestWest {
+							price = "0.02"
+						}
+					default:
+						t.Errorf("price page token for %s = %q", region, token)
+						w.WriteHeader(http.StatusBadRequest)
+						return
 					}
 					fmt.Fprintf(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet><item>
-						<instanceType>c6a.large</instanceType><availabilityZone>%sa</availabilityZone>
-						<spotPrice>%s</spotPrice></item></spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`, region, price)
-				case "GetSpotPlacementScores", "DescribeInstances", "DescribeKeyPairs":
+						<instanceType>c6a.large</instanceType><availabilityZone>%s%s</availabilityZone>
+						<availabilityZoneId>%s-az%s</availabilityZoneId><spotPrice>%s</spotPrice>
+						</item></spotPriceHistorySet>%s</DescribeSpotPriceHistoryResponse>`, region, zone, region, zone, price, next)
+				case "GetSpotPlacementScores":
+					switch token := r.Form.Get("NextToken"); token {
+					case "":
+						fmt.Fprintf(w, `<GetSpotPlacementScoresResponse><nextToken>%s-scores</nextToken></GetSpotPlacementScoresResponse>`, region)
+					case string(region) + "-scores":
+						fmt.Fprintf(w, `<GetSpotPlacementScoresResponse><spotPlacementScoreSet><item>
+							<availabilityZoneId>%s-azb</availabilityZoneId><score>8</score>
+							</item></spotPlacementScoreSet></GetSpotPlacementScoresResponse>`, region)
+					default:
+						t.Errorf("placement score page token for %s = %q", region, token)
+						w.WriteHeader(http.StatusBadRequest)
+					}
+				case "DescribeInstances", "DescribeKeyPairs":
 					fmt.Fprintf(w, "<%sResponse/>", action)
 				default:
 					t.Errorf("unexpected EC2 action %q", action)
@@ -216,6 +239,10 @@ func TestSpotRegionQueriesOffline(t *testing.T) {
 				t.Fatalf("unexpected merged pricing result: large=%+v, xlarge=%+v", large, xlarge)
 			}
 			for _, region := range test.want {
+				if priced := large.Regions[string(region)]; priced == nil || len(priced.Azs) != 2 ||
+					priced.CheapestAz == nil || priced.CheapestAz != priced.Azs[string(region)+"b"] || priced.CheapestAz.PlacementScore != 8 {
+					t.Errorf("prices in %s = %+v, want two AZs with a placement score for the cheapest", region, priced)
+				}
 				if empty := xlarge.Regions[string(region)]; empty == nil || len(empty.Azs) != 0 || empty.CheapestAz != nil {
 					t.Errorf("missing-price type in %s = %+v, want an empty regional entry", region, empty)
 				}
@@ -228,11 +255,16 @@ func TestSpotRegionQueriesOffline(t *testing.T) {
 			if got := len(seen["DescribeRegions"]); got != test.discoveries {
 				t.Errorf("DescribeRegions called %d times, want %d", got, test.discoveries)
 			}
-			for _, action := range []string{"DescribeSpotPriceHistory", "DescribeInstances"} {
+			for _, action := range []string{"DescribeSpotPriceHistory", "GetSpotPlacementScores", "DescribeInstances"} {
+				want := test.want
+				if action != "DescribeInstances" {
+					want = append(slices.Clone(want), want...)
+					slices.Sort(want)
+				}
 				got := seen[action]
 				slices.Sort(got)
-				if !slices.Equal(got, test.want) {
-					t.Errorf("%s regions = %v, want %v", action, got, test.want)
+				if !slices.Equal(got, want) {
+					t.Errorf("%s regions = %v, want %v", action, got, want)
 				}
 			}
 		})

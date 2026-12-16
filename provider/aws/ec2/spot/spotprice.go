@@ -7,7 +7,6 @@ package spot
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -151,29 +150,38 @@ func lookupSpotPrices(ctx context.Context, awsCfg aws.Config,
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	dryRun := false
 	startTime := time.Date(2199, time.January, 1, 0, 0, 0, 0, time.UTC)
-	descInput := &ec2.DescribeSpotPriceHistoryInput{
+	pricePages := ec2.NewDescribeSpotPriceHistoryPaginator(ec2Client, &ec2.DescribeSpotPriceHistoryInput{
 		DryRun:              &dryRun,
 		InstanceTypes:       iTypes,
 		ProductDescriptions: []string{"Linux/UNIX"},
 		StartTime:           &startTime,
-	}
-
-	descOutput, err := ec2Client.DescribeSpotPriceHistory(ctx, descInput)
-	if err != nil {
-		return nil, err
-	}
-	prices := slices.DeleteFunc(descOutput.SpotPriceHistory, func(entry types.SpotPrice) bool {
-		return result.InstanceTypes[entry.InstanceType] == nil ||
-			aws.ToString(entry.AvailabilityZone) == "" || aws.ToString(entry.SpotPrice) == ""
 	})
+	var prices []types.SpotPrice
 	iTypesWithSpotPrices := make([]types.InstanceType, 0)
 	iTypesWithSpotPricesSeen := make(map[types.InstanceType]bool)
-	for _, entry := range prices {
-		if iTypesWithSpotPricesSeen[entry.InstanceType] {
-			continue
+	priceTokens := make(map[string]bool)
+	for pricePages.HasMorePages() {
+		page, err := pricePages.NextPage(ctx)
+		if err != nil {
+			return nil, err
 		}
-		iTypesWithSpotPricesSeen[entry.InstanceType] = true
-		iTypesWithSpotPrices = append(iTypesWithSpotPrices, entry.InstanceType)
+		if token := aws.ToString(page.NextToken); token != "" {
+			if priceTokens[token] {
+				return nil, fmt.Errorf("describe Spot price history: %w", errRepeatedPaginationToken)
+			}
+			priceTokens[token] = true
+		}
+		for _, entry := range page.SpotPriceHistory {
+			if result.InstanceTypes[entry.InstanceType] == nil ||
+				aws.ToString(entry.AvailabilityZone) == "" || aws.ToString(entry.SpotPrice) == "" {
+				continue
+			}
+			prices = append(prices, entry)
+			if !iTypesWithSpotPricesSeen[entry.InstanceType] {
+				iTypesWithSpotPricesSeen[entry.InstanceType] = true
+				iTypesWithSpotPrices = append(iTypesWithSpotPrices, entry.InstanceType)
+			}
+		}
 	}
 	placementScores, err := lookupEc2SpotPlacementScores(ctx, ec2Client, curReg,
 		iTypesWithSpotPrices)
@@ -229,25 +237,32 @@ func lookupEc2SpotPlacementScores(ctx context.Context, ec2Client *ec2.Client,
 		return placementScores, nil
 	}
 
-	getInput := &ec2.GetSpotPlacementScoresInput{
+	scorePages := ec2.NewGetSpotPlacementScoresPaginator(ec2Client, &ec2.GetSpotPlacementScoresInput{
 		InstanceTypes:          instanceTypes,
 		RegionNames:            []string{curReg},
 		SingleAvailabilityZone: aws.Bool(true),
 		TargetCapacity:         aws.Int32(1),
 		TargetCapacityUnitType: types.TargetCapacityUnitTypeUnits,
-	}
-	getOutput, err := ec2Client.GetSpotPlacementScores(ctx, getInput)
-	if err != nil {
-		return nil, fmt.Errorf("Failed to get spot placement scores for %v in %v: %w",
-			iTypes, curReg, err)
-	}
-
-	for _, score := range getOutput.SpotPlacementScores {
-		azId := aws.ToString(score.AvailabilityZoneId)
-		if azId == "" || score.Score == nil {
-			continue
+	})
+	scoreTokens := make(map[string]bool)
+	for scorePages.HasMorePages() {
+		page, err := scorePages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("Failed to get spot placement scores for %v in %v: %w",
+				iTypes, curReg, err)
 		}
-		placementScores[azId] = *score.Score
+		if token := aws.ToString(page.NextToken); token != "" {
+			if scoreTokens[token] {
+				return nil, fmt.Errorf("get Spot placement scores: %w", errRepeatedPaginationToken)
+			}
+			scoreTokens[token] = true
+		}
+		for _, score := range page.SpotPlacementScores {
+			azId := aws.ToString(score.AvailabilityZoneId)
+			if azId != "" && score.Score != nil {
+				placementScores[azId] = *score.Score
+			}
+		}
 	}
 
 	return placementScores, nil

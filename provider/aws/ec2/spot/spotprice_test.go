@@ -171,6 +171,10 @@ func TestSpotRegionalPriceCancellationOffline(t *testing.T) {
 				<item><instanceType>c6a.large</instanceType><availabilityZone>us-east-1a</availabilityZone><spotPrice>0.04</spotPrice></item>
 			</spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`)
 		case "GetSpotPlacementScores":
+			if r.Form.Get("NextToken") == "" {
+				fmt.Fprint(w, `<GetSpotPlacementScoresResponse><nextToken>scores-next</nextToken></GetSpotPlacementScoresResponse>`)
+				return
+			}
 			cancel()
 			<-r.Context().Done()
 		default:
@@ -189,13 +193,19 @@ func TestSpotRegionalPriceIncompleteOffline(t *testing.T) {
 		switch action := r.Form.Get("Action"); action {
 		case "DescribeSpotPriceHistory":
 			fmt.Fprint(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>
-				<item><instanceType>c6a.large</instanceType><availabilityZone>us-east-1a</availabilityZone><spotPrice>0.04</spotPrice></item>
+				<item><instanceType>c6a.large</instanceType><availabilityZone>us-east-1a</availabilityZone><availabilityZoneId>use1-az1</availabilityZoneId><spotPrice>0.04</spotPrice></item>
 				<item><instanceType>c6a.large</instanceType><availabilityZone>us-east-1b</availabilityZone></item>
 				<item><instanceType>c6a.xlarge</instanceType><spotPrice>0.02</spotPrice></item>
 			</spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`)
 		case "GetSpotPlacementScores":
 			if r.Form.Get("InstanceType.2") != "" {
 				t.Error("placement score requested for a type without complete price data")
+			}
+			if r.Form.Get("NextToken") == "" {
+				fmt.Fprint(w, `<GetSpotPlacementScoresResponse><spotPlacementScoreSet><item>
+					<availabilityZoneId>use1-az1</availabilityZoneId><score>4</score>
+					</item></spotPlacementScoreSet><nextToken>scores-next</nextToken></GetSpotPlacementScoresResponse>`)
+				return
 			}
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `<Response><Errors><Error><Code>UnauthorizedOperation</Code></Error></Errors></Response>`)
@@ -216,4 +226,30 @@ func TestSpotRegionalPriceIncompleteOffline(t *testing.T) {
 		large.CheapestAz.PlacementScore != 0 || len(xlarge.Azs) != 0 || xlarge.CheapestAz != nil {
 		t.Errorf("pricing with incomplete data = %+v, %+v", large, xlarge)
 	}
+}
+
+func TestSpotRegionalPriceHistoryPageFailureOffline(t *testing.T) {
+	spotTestAWS(t, spotTestEast, func(w http.ResponseWriter, r *http.Request) {
+		if action := r.Form.Get("Action"); action != "DescribeSpotPriceHistory" {
+			t.Errorf("unexpected EC2 action %q", action)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Form.Get("NextToken") == "" {
+			fmt.Fprint(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet><item>
+				<instanceType>c6a.large</instanceType><availabilityZone>us-east-1a</availabilityZone><spotPrice>0.04</spotPrice>
+				</item></spotPriceHistorySet><nextToken>prices-next</nextToken></DescribeSpotPriceHistoryResponse>`)
+			return
+		}
+		writeInventoryDenied(w)
+	})
+	result, err := New().RegionalPrices(t.Context(), spotTestEast, []types.InstanceType{"c6a.large"})
+	if result != nil || err == nil || !strings.Contains(err.Error(), "UnauthorizedOperation") {
+		t.Fatalf("pricing with a failed history page = %v, %v", result, err)
+	}
+}
+
+func writeInventoryDenied(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusForbidden)
+	fmt.Fprint(w, `<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>inventory query denied</Message></Error></Errors></Response>`)
 }

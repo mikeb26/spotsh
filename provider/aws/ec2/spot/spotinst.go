@@ -528,15 +528,9 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		Key:   &osTagKey,
 		Value: &osTagVal,
 	}
-	vpnTagKey := launchArgs.TagPrefix + "." + providerec2.VpnTagSuffix
-	vpnTagVal := "false"
-	vpnTag := types.Tag{
-		Key:   &vpnTagKey,
-		Value: &vpnTagVal,
-	}
 	tagSpec := types.LaunchTemplateTagSpecificationRequest{
 		ResourceType: types.ResourceTypeInstance,
-		Tags:         []types.Tag{userTag, osTag, vpnTag},
+		Tags:         []types.Tag{userTag, osTag},
 	}
 	rootVolSize := launchArgs.RootVolSizeInGiB
 	if rootVolSize == 0 {

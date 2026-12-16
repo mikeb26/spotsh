@@ -152,13 +152,15 @@ func TestSpotLaunchOverridesOffline(t *testing.T) {
 						"LaunchTemplateData.TagSpecification.1.Tag.1.Value":                                 "shell-user",
 						"LaunchTemplateData.TagSpecification.1.Tag.2.Key":                                   "spotsh.os",
 						"LaunchTemplateData.TagSpecification.1.Tag.2.Value":                                 tc.os,
-						"LaunchTemplateData.TagSpecification.1.Tag.3.Key":                                   "spotsh.vpn",
-						"LaunchTemplateData.TagSpecification.1.Tag.3.Value":                                 "false",
 					}
 					if index == 0 {
 						fields["LaunchTemplateData.IamInstanceProfile.Name"] = "launch-role"
 						fields["LaunchTemplateData.UserData"] = base64.StdEncoding.EncodeToString([]byte("echo hello"))
 					}
+					if r.Form.Has("LaunchTemplateData.TagSpecification.1.Tag.3.Key") {
+						t.Error("unexpected third instance tag on launch template")
+					}
+
 					checkLaunchForm(t, r, fields)
 				case "CreateFleet":
 					fleets.Add(1)

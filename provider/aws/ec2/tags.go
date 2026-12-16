@@ -8,5 +8,8 @@ const (
 	DefaultTagPrefix = "spotsh"
 	UserTagSuffix    = "user"
 	OsTagSuffix      = "os"
-	VpnTagSuffix     = "vpn"
+
+	// VpnTagSuffix is the former EC2 instance tag suffix for VPN state.
+	// Deprecated: spotsh tracks VPN sessions locally.
+	VpnTagSuffix = "vpn"
 )

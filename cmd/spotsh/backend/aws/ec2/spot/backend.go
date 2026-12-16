@@ -17,5 +17,7 @@ func New() backend.Backend {
 	return backend.Backend{
 		Provider:        ec2spot.New(),
 		BindLaunchFlags: bindSpotLaunchFlags,
+		BindListFlags:   bindSpotListFlags,
+		BindPriceFlags:  bindSpotPriceFlags,
 	}
 }

@@ -128,6 +128,10 @@ func (c *cli) helpMain([]string) error {
 	flags, _, _, _ := c.launchFlagSet(&spotsh.InstanceLaunchOptions{})
 	flags.SetOutput(c.out)
 	flags.PrintDefaults()
+	fmt.Fprintf(c.out, "\nInventory flags for %s:\n", c.backend.Provider.ID())
+	infoFlags, _ := c.infoFlagSet(&inventoryOptions{})
+	infoFlags.SetOutput(c.out)
+	infoFlags.PrintDefaults()
 	return nil
 }
 

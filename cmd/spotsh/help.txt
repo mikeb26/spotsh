@@ -45,14 +45,6 @@ PRICEFLAGS:                                     | DEFAULT
   --sort-vcpu                                   | false; sort by per-vCPU
                                                   spot price
 
-INFOFLAGS:                                      | DEFAULT
-  --instances                                   | true
-  --keys                                        | false
-  --vpcs                                        | false
-  --images                                      | false
-  --all                                         | false; (alias for --instances\
-                                                  --keys --vpcs --images)
-
 Use image --name NAME to capture an existing shell. Use --desc TEXT for
 an optional description and --instance-id ID for an exact lookup.
 

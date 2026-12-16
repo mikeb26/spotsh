@@ -155,6 +155,7 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 			t.Fatalf("wrong launch flags for %s:\n%s", tt.id, out)
 		}
 
+		checkInventoryHelp(t, out.String(), tt.id == spot.ID)
 		for _, text := range []string{"image --name NAME", "Amazon Linux 2023", "routing offline", "terminate --instance-id ID"} {
 			if !strings.Contains(out.String(), text) {
 				t.Errorf("help for %s is missing %q", tt.id, text)
@@ -166,6 +167,9 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 			if err := c.run(append(slices.Clone(prefix), name, "--help")); !errors.Is(err, flag.ErrHelp) {
 				t.Fatalf("%s %s --help returned %v", tt.id, name, err)
 			}
+			if name == "info" || name == "ls" {
+				checkInventoryHelp(t, errOut.String(), tt.id == spot.ID)
+			}
 			if name == "launch" && (!strings.Contains(errOut.String(), tt.flag) || strings.Contains(errOut.String(), tt.omit)) {
 				t.Fatalf("wrong launch --help flags for %s:\n%s", tt.id, errOut)
 			}
@@ -173,6 +177,20 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 	}
 	if commandLists[0] != commandLists[1] || !strings.Contains(commandLists[0], "info, ls") || len(fake.regions) != 0 {
 		t.Fatalf("command lists = %q, region calls = %v", commandLists, fake.regions)
+	}
+}
+
+func checkInventoryHelp(t *testing.T, help string, spotFlags bool) {
+	t.Helper()
+	for _, name := range []string{"-instances", "-images", "-all"} {
+		if !strings.Contains(help, name) {
+			t.Errorf("inventory help is missing %s:\n%s", name, help)
+		}
+	}
+	for _, name := range []string{"-keys", "-vpcs"} {
+		if strings.Contains(help, name) != spotFlags {
+			t.Errorf("unexpected visibility for %s:\n%s", name, help)
+		}
 	}
 }
 

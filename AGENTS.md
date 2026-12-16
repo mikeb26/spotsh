@@ -18,6 +18,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups. Regional networking inventory pages through VPCs and security groups and can look up the AZs for a batch of subnet IDs.
 - `provider/aws/ec2/spot/` handles typed Spot launches through EC2 Fleet, spot instances, direct SSH and UDP preparation, regional pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file. Use `Provider.RegionalPrices` to query one concrete region and inherit saved instance types when none are provided.
 - Spot's `Provider.ListExtras` formats regional key pairs and VPCs selected by `*spot.ListArgs`. Spot instances returned by one `ListInstances` call share a lazy batch for `Instance.Details`. The batch caches the first lookup's results and errors, including cancellation. Call `ListInstances` again to start a fresh batch. `InventoryEnrichmentError` can accompany usable details after a query fails. Incomplete managed-instance discovery returns an error without results.
+- `info` and its `ls` alias use the shared regional runner and render common instance and image fields. They append `Instance.Details` and `Provider.ListExtras` text and emit available regional inventory before returning an enrichment error. For Spot, `--keys` and `--vpcs` can select either extra section, and `--all` includes both.
 - `os.go`: Shared operating system names, descriptions, and default.
 - `.circleci/`: CI build/test/release pipeline.
 

@@ -156,6 +156,7 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 		}
 
 		checkInventoryHelp(t, out.String(), tt.id == spot.ID)
+		checkPriceHelp(t, out.String(), tt.id == spot.ID)
 		for _, text := range []string{"image --name NAME", "Amazon Linux 2023", "routing offline", "terminate --instance-id ID"} {
 			if !strings.Contains(out.String(), text) {
 				t.Errorf("help for %s is missing %q", tt.id, text)
@@ -169,6 +170,9 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 			}
 			if name == "info" || name == "ls" {
 				checkInventoryHelp(t, errOut.String(), tt.id == spot.ID)
+			}
+			if name == "price" {
+				checkPriceHelp(t, errOut.String(), tt.id == spot.ID)
 			}
 			if name == "launch" && (!strings.Contains(errOut.String(), tt.flag) || strings.Contains(errOut.String(), tt.omit)) {
 				t.Fatalf("wrong launch --help flags for %s:\n%s", tt.id, errOut)
@@ -188,6 +192,18 @@ func checkInventoryHelp(t *testing.T, help string, spotFlags bool) {
 		}
 	}
 	for _, name := range []string{"-keys", "-vpcs"} {
+		if strings.Contains(help, name) != spotFlags {
+			t.Errorf("unexpected visibility for %s:\n%s", name, help)
+		}
+	}
+}
+
+func checkPriceHelp(t *testing.T, help string, spotFlags bool) {
+	t.Helper()
+	if !strings.Contains(help, "-output csv") {
+		t.Errorf("price help is missing the CSV option:\n%s", help)
+	}
+	for _, name := range []string{"-types ", "-all-azs", "-sort-vcpu"} {
 		if strings.Contains(help, name) != spotFlags {
 			t.Errorf("unexpected visibility for %s:\n%s", name, help)
 		}

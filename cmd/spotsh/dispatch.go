@@ -51,7 +51,7 @@ func init() {
 		{name: "help", summary: "Show this help screen", run: (*cli).helpMain},
 		{name: "info", alias: "ls", summary: "Display shell inventory", run: (*cli).infoMain},
 		{name: "launch", summary: "Launch a new shell", run: (*cli).launchMain},
-		{name: "price", summary: "Display prices and placement scores", run: (*cli).priceMain},
+		{name: "price", summary: "Display prices", run: (*cli).priceMain},
 		{name: "ssh", summary: "Connect to an existing shell", run: (*cli).sshMain},
 		{name: "scp", summary: "Copy files to or from a shell", run: (*cli).scpMain},
 		{name: "terminate", summary: "Terminate an existing shell", run: (*cli).terminateMain},
@@ -132,6 +132,10 @@ func (c *cli) helpMain([]string) error {
 	infoFlags, _ := c.infoFlagSet(&inventoryOptions{})
 	infoFlags.SetOutput(c.out)
 	infoFlags.PrintDefaults()
+	fmt.Fprintf(c.out, "\nPrice flags for %s:\n", c.backend.Provider.ID())
+	priceFlags, _, _ := c.priceFlagSet()
+	priceFlags.SetOutput(c.out)
+	priceFlags.PrintDefaults()
 	return nil
 }
 

@@ -10,6 +10,7 @@ var (
 	errNoInstances             = errors.New("no spotsh instances")
 	errAmbiguousInstances      = errors.New("multiple spotsh instances found, choose one with --instance-id")
 	errAggregateRegion         = errors.New("--region all is only supported for info and price")
+	errPriceOutput             = errors.New("unsupported output format for price")
 	errMissingImageName        = errors.New("--name must be specified when creating an image")
 	errNoBackendsToConfigure   = errors.New("no backends registered for configuration")
 	errMissingVPNAction        = errors.New("spotsh vpn <start|stop> must be specified")

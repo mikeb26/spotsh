@@ -8,9 +8,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/internal/config"
@@ -56,31 +53,4 @@ func (c *cli) findBackend(id provider.ProviderID) (backend.Backend, error) {
 		choices = append(choices, string(b.Provider.ID()))
 	}
 	return backend.Backend{}, fmt.Errorf("unknown backend %q (available: %s)", id, strings.Join(choices, ", "))
-}
-
-func (c *cli) loadAWSConfig(region provider.RegionID) (aws.Config, error) {
-	if region == "" {
-		return awsconfig.LoadDefaultConfig(c.ctx)
-	}
-	return awsconfig.LoadDefaultConfig(c.ctx, awsconfig.WithRegion(string(region)))
-}
-
-// legacyAWSConfig prepares the EC2 handlers that still use the AWS SDK config.
-func (c *cli) legacyAWSConfig() (aws.Config, error) {
-	region := c.region
-	if region != "all" {
-		var err error
-		region, err = c.backend.Provider.ResolveRegion(c.ctx, region)
-		if err != nil {
-			return aws.Config{}, err
-		}
-	}
-	cfg, err := c.loadAWSConfig(region)
-	if err != nil {
-		return aws.Config{}, err
-	}
-	if c.checkUpgrade != nil {
-		c.checkUpgrade()
-	}
-	return cfg, nil
 }

@@ -19,6 +19,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `provider/aws/ec2/spot/` handles typed Spot launches through EC2 Fleet, spot instances, direct SSH and UDP preparation, regional pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file. Use `Provider.RegionalPrices` to query one concrete region and inherit saved instance types when none are provided.
 - Spot's `Provider.ListExtras` formats regional key pairs and VPCs selected by `*spot.ListArgs`. Spot instances returned by one `ListInstances` call share a lazy batch for `Instance.Details`. The batch caches the first lookup's results and errors, including cancellation. Call `ListInstances` again to start a fresh batch. `InventoryEnrichmentError` can accompany usable details after a query fails. Incomplete managed-instance discovery returns an error without results.
 - `info` and its `ls` alias use the shared regional runner and render common instance and image fields. They append `Instance.Details` and `Provider.ListExtras` text and emit available regional inventory before returning an enrichment error. For Spot, `--keys` and `--vpcs` can select either extra section, and `--all` includes both.
+- `price` passes the complete region list to `Provider.Prices` in one call. Use `--output table` (the default) or `--output csv`. Spot queries supplied regions with up to eight workers, sorts the combined rows and formats one report. Both report commands resolve one concrete region by default and enumerate once for `--region all`.
 - `os.go`: Shared operating system names, descriptions, and default.
 - `.circleci/`: CI build/test/release pipeline.
 
@@ -37,7 +38,7 @@ Common commands:
 The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may create/modify resources.
 
 - Minimal local unit tests only (no AWS calls):
-  - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, and VPN tests mock network, sudo, and AWS operations).
+  - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh/...` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, VPN tests mock network, sudo, and AWS operations, and CLI report tests use fake providers and a loopback EC2 endpoint).
   - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline|Instance(Discovery|Incomplete|State)Offline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).

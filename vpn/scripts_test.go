@@ -36,6 +36,11 @@ exec "$@"
 `,
 		"ip": `#!/bin/bash
 echo "ip $*" >> "$CALL_LOG"
+if [[ -n "${VPN_SESSION_LINK:-}" ]]; then
+    if [[ "$*" == "link add dev wg0 type wireguard" ]]; then touch "$VPN_SESSION_LINK"; fi
+    if [[ "$*" == "link delete wg0" ]]; then rm -f "$VPN_SESSION_LINK"; fi
+    if [[ -f "$VPN_SESSION_LINK" && "$SCENARIO" == success ]]; then SCENARIO=teardown; fi
+fi
 if [[ "$*" == "link show wg0" ]]; then
     [[ "$SCENARIO" == existing || "$SCENARIO" == teardown || "$SCENARIO" == foreign ]]
     exit

@@ -13,8 +13,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh/provider"
 )
@@ -157,5 +161,80 @@ func TestSpotRegionCancellation(t *testing.T) {
 	}
 	if _, err := p.ListRegions(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled ListRegions error = %v", err)
+	}
+}
+
+func TestSpotRegionQueriesOffline(t *testing.T) {
+	for _, test := range []struct {
+		region      provider.RegionID
+		want        []provider.RegionID
+		discoveries int
+	}{
+		{"all", []provider.RegionID{spotTestEast, spotTestWest}, 2},
+		{"me-south-1", []provider.RegionID{"me-south-1"}, 0},
+	} {
+		t.Run(string(test.region), func(t *testing.T) {
+			var mu sync.Mutex
+			seen := make(map[string][]provider.RegionID)
+			spotTestAWS(t, test.region, func(w http.ResponseWriter, r *http.Request) {
+				action, region := r.Form.Get("Action"), spotTestSigningRegion(r)
+				mu.Lock()
+				seen[action] = append(seen[action], region)
+				mu.Unlock()
+				switch action {
+				case "DescribeRegions":
+					respondSpotTestRegions(t, w, r)
+				case "DescribeSpotPriceHistory":
+					price := "0.04"
+					if region == spotTestWest {
+						price = "0.02"
+					}
+					fmt.Fprintf(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet><item>
+						<instanceType>c6a.large</instanceType><availabilityZone>%sa</availabilityZone>
+						<spotPrice>%s</spotPrice></item></spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`, region, price)
+				case "GetSpotPlacementScores", "DescribeInstances", "DescribeKeyPairs":
+					fmt.Fprintf(w, "<%sResponse/>", action)
+				default:
+					t.Errorf("unexpected EC2 action %q", action)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			cfg, err := config.LoadDefaultConfig(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Both queries must use the supplied config, including during discovery.
+			t.Setenv("AWS_PROFILE", "missing-spot-profile")
+			prices, err := LookupEc2SpotPrices(cfg, []types.InstanceType{"c6a.large", "c6a.xlarge"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cheapestRegion := test.want[len(test.want)-1]
+			large, xlarge := prices.InstanceTypes["c6a.large"], prices.InstanceTypes["c6a.xlarge"]
+			if prices.CheapestIType != large || large.CheapestRegion != large.Regions[string(cheapestRegion)] ||
+				len(large.Regions) != len(test.want) || len(xlarge.Regions) != len(test.want) {
+				t.Fatalf("unexpected merged pricing result: large=%+v, xlarge=%+v", large, xlarge)
+			}
+			for _, region := range test.want {
+				if empty := xlarge.Regions[string(region)]; empty == nil || len(empty.Azs) != 0 || empty.CheapestAz != nil {
+					t.Errorf("missing-price type in %s = %+v, want an empty regional entry", region, empty)
+				}
+			}
+			if _, err := LookupEc2Spot(t.Context(), cfg, ""); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if got := len(seen["DescribeRegions"]); got != test.discoveries {
+				t.Errorf("DescribeRegions called %d times, want %d", got, test.discoveries)
+			}
+			for _, action := range []string{"DescribeSpotPriceHistory", "DescribeInstances"} {
+				got := seen[action]
+				slices.Sort(got)
+				if !slices.Equal(got, test.want) {
+					t.Errorf("%s regions = %v, want %v", action, got, test.want)
+				}
+			}
+		})
 	}
 }

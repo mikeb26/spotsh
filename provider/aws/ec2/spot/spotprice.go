@@ -7,15 +7,16 @@ package spot
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"golang.org/x/sync/errgroup"
+
+	"github.com/mikeb26/spotsh/provider"
+	spotaws "github.com/mikeb26/spotsh/provider/aws"
 )
 
 type LookupEc2SpotPriceAz struct {
@@ -40,9 +41,6 @@ type LookupEc2SpotPriceIType struct {
 type LookupEc2SpotPriceResult struct {
 	InstanceTypes map[types.InstanceType]*LookupEc2SpotPriceIType
 	CheapestIType *LookupEc2SpotPriceIType
-
-	mutex  sync.Locker
-	numAzs uint
 }
 
 func LookupEc2SpotPrices(awsCfg aws.Config,
@@ -51,69 +49,105 @@ func LookupEc2SpotPrices(awsCfg aws.Config,
 	return lookupEc2SpotPrices(context.Background(), awsCfg, iTypes)
 }
 
-func lookupEc2SpotPrices(ctx context.Context, awsCfg aws.Config,
+// RegionalPrices returns current Linux/UNIX Spot prices in one concrete region.
+// An empty type list uses the saved Spot types or the built-in defaults.
+// Types with no price data have an empty AZ map and no cheapest AZ.
+// A placement score of zero means no score was available.
+func (p *Provider) RegionalPrices(ctx context.Context, region provider.RegionID,
 	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
 
-	var err error
-	var regionList []string
-
-	if len(iTypes) == 0 {
-		return nil, fmt.Errorf("Could not fetch spot prices: please specify 1 or more instance types")
+	cfg, err := regionalConfig(ctx, region)
+	if err != nil {
+		return nil, err
 	}
-
-	if awsCfg.Region == "all" {
-		regionList, err = getRegions()
+	if len(iTypes) == 0 {
+		saved, err := p.loadSettings()
 		if err != nil {
 			return nil, err
 		}
-	} else {
-		regionList = []string{awsCfg.Region}
+		iTypes = saved.launchDefaults(region).InstanceTypes
 	}
+	return lookupSpotPrices(ctx, cfg, iTypes)
+}
 
-	result := &LookupEc2SpotPriceResult{
-		InstanceTypes: make(map[types.InstanceType]*LookupEc2SpotPriceIType),
-		mutex:         &sync.Mutex{},
+func lookupEc2SpotPrices(ctx context.Context, awsCfg aws.Config,
+	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
+
+	if len(iTypes) == 0 {
+		return nil, errNoPriceTypes
 	}
+	var result *LookupEc2SpotPriceResult
+	var err error
+	if awsCfg.Region == "all" {
+		result, err = lookupSpotPricesAllRegions(ctx, awsCfg, iTypes)
+	} else {
+		result, err = lookupSpotPrices(ctx, awsCfg, iTypes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if result.CheapestIType == nil {
+		return nil, fmt.Errorf("None of %v appear to be available in region %v",
+			iTypes, awsCfg.Region)
+	}
+	return result, nil
+}
+
+func lookupSpotPricesAllRegions(ctx context.Context, cfg aws.Config,
+	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
+
+	result := newSpotPriceResult(iTypes)
+	query := func(work context.Context, regionalCfg aws.Config) (*LookupEc2SpotPriceResult, error) {
+		return lookupSpotPrices(work, regionalCfg, iTypes)
+	}
+	regions, err := spotaws.QueryRegionalConfigs(ctx, cfg, query)
+	if err != nil {
+		return nil, err
+	}
+	for regional, err := range regions {
+		if err != nil {
+			return nil, err
+		}
+		region := string(regional.Region)
+		for _, iType := range iTypes {
+			price := regional.Value.InstanceTypes[iType].Regions[region]
+			result.InstanceTypes[iType].Regions[region] = price
+			updateCheapestPrice(result, iType, price)
+		}
+	}
+	return result, nil
+}
+
+func newSpotPriceResult(iTypes []types.InstanceType) *LookupEc2SpotPriceResult {
+	result := &LookupEc2SpotPriceResult{InstanceTypes: make(map[types.InstanceType]*LookupEc2SpotPriceIType, len(iTypes))}
 	for _, iType := range iTypes {
 		result.InstanceTypes[iType] = &LookupEc2SpotPriceIType{
 			InstanceType: iType,
 			Regions:      make(map[string]*LookupEc2SpotPriceRegion),
 		}
+	}
+	return result
+}
 
-		for _, curReg := range regionList {
-			result.InstanceTypes[iType].Regions[curReg] =
-				&LookupEc2SpotPriceRegion{
-					Region: curReg,
-					Azs:    make(map[string]*LookupEc2SpotPriceAz),
-				}
+func lookupSpotPrices(ctx context.Context, awsCfg aws.Config,
+	iTypes []types.InstanceType) (*LookupEc2SpotPriceResult, error) {
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(iTypes) == 0 {
+		return nil, errNoPriceTypes
+	}
+
+	curReg := awsCfg.Region
+	result := newSpotPriceResult(iTypes)
+	for _, entry := range result.InstanceTypes {
+		entry.Regions[curReg] = &LookupEc2SpotPriceRegion{
+			Region: curReg,
+			Azs:    make(map[string]*LookupEc2SpotPriceAz),
 		}
 	}
 
-	var wg errgroup.Group
-	for _, curReg := range regionList {
-		regionalCfg := awsCfg
-		regionalCfg.Region = curReg
-		wg.Go(func() error {
-			return lookupEc2SpotPricesOneRegion(ctx, regionalCfg, iTypes, result)
-		})
-	}
-
-	err = wg.Wait()
-	if err != nil {
-		return nil, err
-	}
-	if result.numAzs == 0 {
-		return nil, fmt.Errorf("None of %v appear to be available in region %v",
-			iTypes, awsCfg.Region)
-	}
-
-	return result, err
-}
-
-func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
-	iTypes []types.InstanceType, result *LookupEc2SpotPriceResult) error {
-
-	curReg := awsCfg.Region
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	dryRun := false
 	startTime := time.Date(2199, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -126,11 +160,15 @@ func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
 
 	descOutput, err := ec2Client.DescribeSpotPriceHistory(ctx, descInput)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	prices := slices.DeleteFunc(descOutput.SpotPriceHistory, func(entry types.SpotPrice) bool {
+		return result.InstanceTypes[entry.InstanceType] == nil ||
+			aws.ToString(entry.AvailabilityZone) == "" || aws.ToString(entry.SpotPrice) == ""
+	})
 	iTypesWithSpotPrices := make([]types.InstanceType, 0)
 	iTypesWithSpotPricesSeen := make(map[types.InstanceType]bool)
-	for _, entry := range descOutput.SpotPriceHistory {
+	for _, entry := range prices {
 		if iTypesWithSpotPricesSeen[entry.InstanceType] {
 			continue
 		}
@@ -140,7 +178,7 @@ func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
 	placementScores, err := lookupEc2SpotPlacementScores(ctx, ec2Client, curReg,
 		iTypesWithSpotPrices)
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if err != nil {
 		// Spot placement scores are best-effort. Some regions do not support
@@ -149,13 +187,13 @@ func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
 		placementScores = make(map[string]int32)
 	}
 
-	for _, entry := range descOutput.SpotPriceHistory {
+	for _, entry := range prices {
 		iType := entry.InstanceType
 		azName := *entry.AvailabilityZone
 		azId := aws.ToString(entry.AvailabilityZoneId)
 		curPrice, err := strconv.ParseFloat(*entry.SpotPrice, 64)
 		if err != nil {
-			return fmt.Errorf("Failed to parse float %v for %v:%v:%v: %w",
+			return nil, fmt.Errorf("Failed to parse float %v for %v:%v:%v: %w",
 				entry.SpotPrice, iType, curReg, azName, err)
 		}
 		lookupAz := &LookupEc2SpotPriceAz{
@@ -165,16 +203,18 @@ func lookupEc2SpotPricesOneRegion(ctx context.Context, awsCfg aws.Config,
 			PlacementScore: placementScores[azId],
 		}
 
-		result.mutex.Lock()
-
-		result.numAzs++
-		result.InstanceTypes[iType].Regions[curReg].Azs[azName] = lookupAz
-		setCheapest(result, iType, curReg, azName, lookupAz)
-
-		result.mutex.Unlock()
+		region := result.InstanceTypes[iType].Regions[curReg]
+		region.Azs[azName] = lookupAz
+		if region.CheapestAz == nil || curPrice < region.CheapestAz.CurPrice {
+			region.CheapestAz = lookupAz
+		}
+		updateCheapestPrice(result, iType, region)
 	}
 
-	return nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func lookupEc2SpotPlacementScores(ctx context.Context, ec2Client *ec2.Client,
@@ -213,69 +253,18 @@ func lookupEc2SpotPlacementScores(ctx context.Context, ec2Client *ec2.Client,
 	return placementScores, nil
 }
 
-func setCheapest(result *LookupEc2SpotPriceResult, iType types.InstanceType,
-	reg string, azName string, lookupAz *LookupEc2SpotPriceAz) {
+func updateCheapestPrice(result *LookupEc2SpotPriceResult, iType types.InstanceType,
+	region *LookupEc2SpotPriceRegion) {
 
-	// set cheapest az in region for this iType
-	lookupReg := result.InstanceTypes[iType].Regions[reg]
-	if lookupReg.CheapestAz == nil {
-		lookupReg.CheapestAz = lookupAz
-	} else {
-		if lookupAz.CurPrice < lookupReg.CheapestAz.CurPrice {
-			lookupReg.CheapestAz = lookupAz
-		}
+	if region.CheapestAz == nil {
+		return
 	}
-
-	// set cheapest region for this iType
+	price := region.CheapestAz.CurPrice
 	lookupIType := result.InstanceTypes[iType]
-	if lookupIType.CheapestRegion == nil {
-		lookupIType.CheapestRegion = lookupReg
-	} else {
-		if lookupAz.CurPrice < lookupIType.CheapestRegion.CheapestAz.CurPrice {
-			lookupIType.CheapestRegion = lookupReg
-		}
+	if lookupIType.CheapestRegion == nil || price < lookupIType.CheapestRegion.CheapestAz.CurPrice {
+		lookupIType.CheapestRegion = region
 	}
-
-	// set cheapest iType
-	if result.CheapestIType == nil {
+	if result.CheapestIType == nil || price < result.CheapestIType.CheapestRegion.CheapestAz.CurPrice {
 		result.CheapestIType = lookupIType
-	} else {
-		if lookupAz.CurPrice < result.CheapestIType.CheapestRegion.CheapestAz.CurPrice {
-			result.CheapestIType = lookupIType
-		}
 	}
-}
-
-func getRegions() ([]string, error) {
-	ctx := context.Background()
-	awsCfg, err := config.LoadDefaultConfig(ctx, config.WithRegion("us-east-2"))
-	if err != nil {
-		return nil, err
-	}
-
-	ec2Client := ec2.NewFromConfig(awsCfg)
-
-	dryRun := false
-	// only include regions that are not disabled
-	allReg := false
-	descRegInput := &ec2.DescribeRegionsInput{
-		AllRegions: &allReg,
-		DryRun:     &dryRun,
-	}
-
-	descRegOut, err := ec2Client.DescribeRegions(ctx, descRegInput)
-	if err != nil {
-		return nil, err
-	}
-
-	regList := make([]string, 0)
-	for _, regOut := range descRegOut.Regions {
-		// temporarily skip Middle East (Bahrain) due to availability issues
-		if *regOut.RegionName == "me-south-1" {
-			continue
-		}
-		regList = append(regList, *regOut.RegionName)
-	}
-
-	return regList, nil
 }

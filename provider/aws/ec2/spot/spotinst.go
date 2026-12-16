@@ -12,17 +12,14 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
+	spotaws "github.com/mikeb26/spotsh/provider/aws"
 	providerec2 "github.com/mikeb26/spotsh/provider/aws/ec2"
 )
 
@@ -961,57 +958,33 @@ func GetTagValue(awsCfg aws.Config, instanceId string,
 	return *tagOutput.Tags[0].Value, nil
 }
 
+// LookupEc2Spot returns running instances marked with tagPrefix in the
+// configured region or all default regions. An empty prefix uses spotsh.
 func LookupEc2Spot(ctx context.Context,
-	awsCfgIn aws.Config, tagPrefix string) ([]LaunchEc2SpotResult, error) {
+	awsCfg aws.Config, tagPrefix string) ([]LaunchEc2SpotResult, error) {
 
 	if tagPrefix == "" {
 		tagPrefix = providerec2.DefaultTagPrefix
 	}
-	var err error
-	var regionList []string
+	query := func(work context.Context, cfg aws.Config) ([]LaunchEc2SpotResult, error) {
+		return lookupEc2SpotOneRegion(work, cfg, tagPrefix)
+	}
+	regions, err := spotaws.QueryRegionalConfigs(ctx, awsCfg, query)
+	if err != nil {
+		return nil, err
+	}
 	resultsAllRegions := make([]LaunchEc2SpotResult, 0)
-
-	if awsCfgIn.Region == "all" {
-		regionList, err = getRegions()
+	for regional, err := range regions {
 		if err != nil {
 			return nil, err
 		}
-	} else {
-		regionList = []string{awsCfgIn.Region}
-	}
-
-	var wg errgroup.Group
-	var resultLock sync.Mutex
-
-	for _, curReg := range regionList {
-		curReg := curReg // https://golang.org/doc/faq#closures_and_goroutines
-		wg.Go(func() error {
-			awsCfgTmp, err := config.LoadDefaultConfig(ctx,
-				config.WithRegion(curReg))
-			if err != nil {
-				return err
-			}
-			resultsOneRegion, err := lookupEc2SpotOneRegion(awsCfgTmp, tagPrefix)
-			if err != nil {
-				return err
-			}
-			resultLock.Lock()
-			resultsAllRegions = append(resultsAllRegions, resultsOneRegion...)
-			resultLock.Unlock()
-
-			return nil
-		})
-	}
-
-	err = wg.Wait()
-	if err != nil {
-		return nil, err
+		resultsAllRegions = append(resultsAllRegions, regional.Value...)
 	}
 
 	return resultsAllRegions, nil
 }
 
-func lookupEc2SpotOneRegion(awsCfg aws.Config,
+func lookupEc2SpotOneRegion(ctx context.Context, awsCfg aws.Config,
 	tagPrefix string) ([]LaunchEc2SpotResult, error) {
 
 	launchResults := make([]LaunchEc2SpotResult, 0)
@@ -1023,12 +996,11 @@ func lookupEc2SpotOneRegion(awsCfg aws.Config,
 		DryRun:     &dryRun,
 		MaxResults: &maxResults,
 	}
-	ctx := context.Background()
 	descOutput, err := ec2Client.DescribeInstances(ctx, describeInput)
 	if err != nil {
 		return launchResults, err
 	}
-	keysResult, err := providerec2.LookupKeys(awsCfg)
+	keysResult, err := providerec2.LookupKeysWithContext(ctx, awsCfg)
 	if err != nil {
 		return launchResults, err
 	}
@@ -1099,7 +1071,7 @@ func lookupEc2SpotOneRegion(awsCfg aws.Config,
 		return launchResults, nil
 	}
 
-	spotPriceResult, err := LookupEc2SpotPrices(awsCfg, iTypes)
+	spotPriceResult, err := lookupEc2SpotPrices(ctx, awsCfg, iTypes)
 	if err != nil {
 		return launchResults, err
 	}

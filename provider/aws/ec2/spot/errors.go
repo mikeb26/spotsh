@@ -6,6 +6,20 @@ package spot
 
 import "errors"
 
+// InventoryEnrichmentError accompanies partial instance details or inventory
+// sections when one or more EC2 queries fail.
+type InventoryEnrichmentError struct {
+	err error
+}
+
+func (e *InventoryEnrichmentError) Error() string {
+	return "some EC2 inventory details are unavailable: " + e.err.Error()
+}
+
+func (e *InventoryEnrichmentError) Unwrap() error {
+	return e.err
+}
+
 var (
 	errInstanceNotFound        = errors.New("managed instance not found")
 	errMissingInstanceID       = errors.New("missing EC2 instance ID")

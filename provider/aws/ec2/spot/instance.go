@@ -22,10 +22,14 @@ import (
 
 const managedInstanceTag = providerec2.DefaultTagPrefix + "." + providerec2.UserTagSuffix
 
+var _ spotsh.Instance = (*instance)(nil)
+
 // instance retains the observed EC2 description and its regional configuration.
 type instance struct {
 	cfg         aws.Config
 	description types.Instance
+	detailBatch *instanceDetailBatch
+	detailIndex int
 }
 
 func (inst *instance) ID() spotsh.InstanceID {
@@ -88,18 +92,22 @@ func (inst *instance) CreateImage(ctx context.Context, name, description string)
 	return image, nil
 }
 
-// listInstances returns the spotsh-managed instances in the specified region.
-func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([]*instance, error) {
+// ListInstances returns the spotsh-managed instances in the specified region.
+func (*Provider) ListInstances(ctx context.Context, region provider.RegionID) ([]spotsh.Instance, error) {
 	cfg, err := regionalConfig(ctx, region)
 	if err != nil {
 		return nil, err
 	}
-	var instances []*instance
+	var instances []spotsh.Instance
+	batch := &instanceDetailBatch{}
 	for description, err := range managedInstances(ctx, cfg, "") {
 		if err != nil {
 			return nil, err
 		}
-		instances = append(instances, &instance{cfg: cfg, description: description})
+		instances = append(instances, &instance{
+			cfg: cfg, description: description, detailBatch: batch, detailIndex: len(batch.descriptions),
+		})
+		batch.descriptions = append(batch.descriptions, description)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -107,8 +115,8 @@ func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([
 	return instances, nil
 }
 
-// lookupInstance returns a spotsh-managed instance by exact ID in the specified region.
-func (*Provider) lookupInstance(ctx context.Context, region provider.RegionID, id spotsh.InstanceID) (*instance, error) {
+// LookupInstance returns a spotsh-managed instance by exact ID in the specified region.
+func (*Provider) LookupInstance(ctx context.Context, region provider.RegionID, id spotsh.InstanceID) (spotsh.Instance, error) {
 	if id == "" {
 		return nil, errMissingInstanceID
 	}

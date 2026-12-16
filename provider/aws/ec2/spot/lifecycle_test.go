@@ -50,9 +50,9 @@ func TestSpotInstanceTerminateOffline(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	instances, err := New().listInstances(ctx, spotTestWest)
+	instances, err := New().ListInstances(ctx, spotTestWest)
 	if err != nil || len(instances) != 1 || instances[0].ID() != "i-paused" {
-		t.Fatalf("listInstances() = %v, %v, want i-paused", instances, err)
+		t.Fatalf("ListInstances() = %v, %v, want i-paused", instances, err)
 	}
 	inst := instances[0]
 	if err := inst.Suspend(ctx); !errors.Is(err, errors.ErrUnsupported) {
@@ -161,7 +161,7 @@ func TestSpotInstanceCaptureOffline(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	inst, err := New().lookupInstance(ctx, spotTestWest, "i-paused")
+	inst, err := New().LookupInstance(ctx, spotTestWest, "i-paused")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -248,8 +248,3 @@ func TestSpotRegionalPriceHistoryPageFailureOffline(t *testing.T) {
 		t.Fatalf("pricing with a failed history page = %v, %v", result, err)
 	}
 }
-
-func writeInventoryDenied(w http.ResponseWriter) {
-	w.WriteHeader(http.StatusForbidden)
-	fmt.Fprint(w, `<Response><Errors><Error><Code>UnauthorizedOperation</Code><Message>inventory query denied</Message></Error></Errors></Response>`)
-}

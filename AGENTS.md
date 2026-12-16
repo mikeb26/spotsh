@@ -39,6 +39,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInstance(Terminate|Capture)(Cancellation)?Offline$'` (lifecycle tests use a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotRegionalPrice(s|Defaults|Cancellation|Incomplete|HistoryPageFailure)Offline$'` (pricing tests use temporary config homes, fake credentials, and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPriceReport.*Offline$'` (combined pricing reports use temporary config homes, fake credentials, and a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInventory(Batch|Failures|SubnetFallback)Offline$'` and `go test -mod=vendor ./provider/aws/ec2 -run '^TestLookupVpcSecurityGroupsOffline$'` (inventory tests use temporary homes, fake credentials, and a loopback EC2 endpoint).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

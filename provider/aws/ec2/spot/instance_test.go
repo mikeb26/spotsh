@@ -98,7 +98,7 @@ func TestSpotInstanceDiscoveryOffline(t *testing.T) {
 	calls = nil
 	mu.Unlock()
 
-	instances, err := p.listInstances(ctx, spotTestWest)
+	instances, err := p.ListInstances(ctx, spotTestWest)
 	if err != nil || len(instances) != 2 || instances[0].ID() != "i-pending" || instances[1].ID() != "i-paused" {
 		t.Fatalf("managed instances = %v, %v, want i-pending and i-paused", instances, err)
 	}
@@ -114,7 +114,7 @@ func TestSpotInstanceDiscoveryOffline(t *testing.T) {
 	if state, err := instances[1].State(); state != spotsh.InstanceStateStopped || err != nil {
 		t.Errorf("listed instance State = %q, %v, want stopped", state, err)
 	}
-	inst, err := p.lookupInstance(ctx, spotTestWest, "i-paused")
+	inst, err := p.LookupInstance(ctx, spotTestWest, "i-paused")
 	if err != nil || inst == nil || inst.ID() != "i-paused" || inst.SourceImageID() != "ami-source" {
 		t.Fatalf("exact lookup = %v, %v, want i-paused with source ami-source", inst, err)
 	}
@@ -124,10 +124,10 @@ func TestSpotInstanceDiscoveryOffline(t *testing.T) {
 	if state, err := inst.State(); state != spotsh.InstanceStateStopped || err != nil {
 		t.Errorf("looked-up instance State = %q, %v, want stopped", state, err)
 	}
-	if inst, err := p.lookupInstance(ctx, spotTestWest, "i-unmanaged"); inst != nil || !errors.Is(err, errInstanceNotFound) {
+	if inst, err := p.LookupInstance(ctx, spotTestWest, "i-unmanaged"); inst != nil || !errors.Is(err, errInstanceNotFound) {
 		t.Errorf("untagged exact lookup = %v, %v, want managed instance not found", inst, err)
 	}
-	if inst, err := p.lookupInstance(ctx, spotTestWest, ""); inst != nil || !errors.Is(err, errMissingInstanceID) {
+	if inst, err := p.LookupInstance(ctx, spotTestWest, ""); inst != nil || !errors.Is(err, errMissingInstanceID) {
 		t.Errorf("empty instance lookup = %v, %v, want %v", inst, err, errMissingInstanceID)
 	}
 	if dest, err := (&instance{}).PrepareSSH(ctx); !errors.Is(err, errMissingInstanceID) {
@@ -170,7 +170,7 @@ func TestSpotInstanceIncompleteOffline(t *testing.T) {
 				}
 				writeInstanceTestPage(w, test.instances, test.nextToken)
 			})
-			instances, err := New().listInstances(t.Context(), spotTestWest)
+			instances, err := New().ListInstances(t.Context(), spotTestWest)
 			if instances != nil || err == nil || !strings.Contains(err.Error(), string(spotTestWest)) {
 				t.Fatalf("incomplete discovery = %v, %v, want regional error and no partial inventory", instances, err)
 			}

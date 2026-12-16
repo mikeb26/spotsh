@@ -28,6 +28,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh . ./cmd/spotsh` (the SSH proxy argument test uses local OpenSSH, and VPN script tests mock network, sudo, and AWS operations).
+  - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

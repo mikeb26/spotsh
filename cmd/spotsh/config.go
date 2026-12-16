@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 )
@@ -68,7 +69,7 @@ func (c *cli) configMain(args []string) error {
 		return err
 	}
 	selected := c.backends[index]
-	providerID := selected.provider.ID()
+	providerID := selected.Provider.ID()
 	if err := file.Update(func(settings *config.Settings) error {
 		if err := c.ctx.Err(); err != nil {
 			return err
@@ -86,8 +87,8 @@ func (c *cli) configMain(args []string) error {
 	}
 	fmt.Fprintln(c.out, "Global preferences saved.")
 
-	for _, b := range slices.Concat([]backend{selected}, c.backends[:index], c.backends[index+1:]) {
-		answer, err := c.offerConfigEditor(input, b.provider.ID())
+	for _, b := range slices.Concat([]backend.Backend{selected}, c.backends[:index], c.backends[index+1:]) {
+		answer, err := c.offerConfigEditor(input, b.Provider.ID())
 		if err == io.EOF {
 			return nil
 		}
@@ -100,10 +101,10 @@ func (c *cli) configMain(args []string) error {
 		if answer == "n" {
 			continue
 		}
-		if err := b.provider.Configure(c.ctx, c.region, input, c.out); err != nil {
-			return fmt.Errorf("configure %s: %w", b.provider.ID(), err)
+		if err := b.Provider.Configure(c.ctx, c.region, input, c.out); err != nil {
+			return fmt.Errorf("configure %s: %w", b.Provider.ID(), err)
 		}
-		fmt.Fprintf(c.out, "Preferences for %s saved.\n", b.provider.ID())
+		fmt.Fprintf(c.out, "Preferences for %s saved.\n", b.Provider.ID())
 	}
 	return nil
 }
@@ -129,14 +130,14 @@ func (c *cli) configDefaultBackend(saved provider.ProviderID) provider.ProviderI
 		}
 		fmt.Fprintf(c.out, "Saved default backend %s is unavailable in this build.\n", saved)
 	}
-	return c.backends[0].provider.ID()
+	return c.backends[0].Provider.ID()
 }
 
 func (c *cli) chooseConfigBackend(input *bufio.Reader, current provider.ProviderID) (int, error) {
 	fmt.Fprintln(c.out, "\nAvailable backends")
 	var choices []string
 	for i, b := range c.backends {
-		id := string(b.provider.ID())
+		id := string(b.Provider.ID())
 		fmt.Fprintf(c.out, "  %d) %s\n", i+1, id)
 		choices = append(choices, id)
 	}

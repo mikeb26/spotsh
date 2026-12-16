@@ -13,6 +13,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/provider"
 )
 
@@ -26,8 +28,8 @@ const DevVersionText = "v0.devbuild"
 
 type cli struct {
 	ctx          context.Context
-	backends     []backend
-	backend      backend
+	backends     []backend.Backend
+	backend      backend.Backend
 	region       provider.RegionID
 	in           io.Reader
 	out, errOut  io.Writer
@@ -121,8 +123,8 @@ func (c *cli) helpMain([]string) error {
 		fmt.Fprintf(c.out, "  %-12s %s\n", label, cmd.summary)
 	}
 	fmt.Fprint(c.out, helpText)
-	fmt.Fprintf(c.out, "\nLaunch flags for %s:\n", c.backend.provider.ID())
-	flags := c.launchFlagSet(&launchFlags{})
+	fmt.Fprintf(c.out, "\nLaunch flags for %s:\n", c.backend.Provider.ID())
+	flags, _, _, _ := c.launchFlagSet(&spotsh.InstanceLaunchOptions{})
 	flags.SetOutput(c.out)
 	flags.PrintDefaults()
 	return nil

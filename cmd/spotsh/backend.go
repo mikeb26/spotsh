@@ -5,25 +5,20 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
-	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 )
 
-type backend struct {
-	provider        provider.Provider
-	bindLaunchFlags func(*flag.FlagSet, *launchFlags)
-}
-
-func registeredBackends() []backend {
-	return []backend{{provider: spot.New(), bindLaunchFlags: bindSpotLaunchFlags}}
+func registeredBackends() []backend.Backend {
+	return []backend.Backend{spot.New()}
 }
 
 func (c *cli) selectBackend(explicit *string) error {
@@ -52,15 +47,15 @@ func (c *cli) selectBackend(explicit *string) error {
 	return nil
 }
 
-func (c *cli) findBackend(id provider.ProviderID) (backend, error) {
+func (c *cli) findBackend(id provider.ProviderID) (backend.Backend, error) {
 	choices := make([]string, 0, len(c.backends))
 	for _, b := range c.backends {
-		if b.provider.ID() == id {
+		if b.Provider.ID() == id {
 			return b, nil
 		}
-		choices = append(choices, string(b.provider.ID()))
+		choices = append(choices, string(b.Provider.ID()))
 	}
-	return backend{}, fmt.Errorf("unknown backend %q (available: %s)", id, strings.Join(choices, ", "))
+	return backend.Backend{}, fmt.Errorf("unknown backend %q (available: %s)", id, strings.Join(choices, ", "))
 }
 
 func (c *cli) loadAWSConfig(region provider.RegionID) (aws.Config, error) {
@@ -79,7 +74,7 @@ func (c *cli) legacyAWSConfig(allowAll, checkUpgrade bool) (aws.Config, error) {
 		}
 	} else {
 		var err error
-		region, err = c.backend.provider.ResolveRegion(c.ctx, region)
+		region, err = c.backend.Provider.ResolveRegion(c.ctx, region)
 		if err != nil {
 			return aws.Config{}, err
 		}

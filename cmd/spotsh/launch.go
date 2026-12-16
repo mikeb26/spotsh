@@ -5,118 +5,92 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
-
 	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
-	"github.com/mikeb26/spotsh/provider/aws/ec2"
-	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 )
 
+func (c *cli) launchFlagSet(opts *spotsh.InstanceLaunchOptions) (*flag.FlagSet, *string, provider.LaunchArgs, func() error) {
+	f := c.flagSet("spotsh launch")
+	osName := f.String("os", "", "Operating system (for example, amzn2)")
+	f.Func("image", "Source image ID", func(raw string) error {
+		opts.ImageID = spotsh.ImageID(raw)
+		return nil
+	})
+	f.Usage = func() {
+		if settings, err := loadLaunchSettings(); err == nil {
+			if os := settings.OperatingSystem(); os != spotsh.OsInvalid {
+				f.Lookup("os").DefValue = os.String()
+			}
+		}
+		fmt.Fprintf(f.Output(), "Usage of %s:\n", f.Name())
+		f.PrintDefaults()
+	}
+	var overrides provider.LaunchArgs
+	var validate func() error
+	if c.backend.BindLaunchFlags != nil {
+		overrides, validate = c.backend.BindLaunchFlags(f, opts, c.region)
+	}
+	return f, osName, overrides, validate
+}
+
 func (c *cli) launchMain(args []string) error {
-	var flags launchFlags
-	f := c.launchFlagSet(&flags)
+	var opts spotsh.InstanceLaunchOptions
+	f, osName, overrides, validate := c.launchFlagSet(&opts)
 	if err := f.Parse(args); err != nil {
 		return err
 	}
 
-	usesAMI := flags.AmiId != "" || flags.AmiName != ""
-	if flags.AmiId != "" && flags.AmiName != "" {
-		return errConflictingAMIFlags
-	}
-	if usesAMI && flags.osName != "" {
-		return errConflictingOSAndAMIFlags
-	}
-	if !usesAMI && flags.User != "" {
-		return errUnexpectedUserFlag
-	}
-	if flags.osName != "" {
-		flags.Os = spotsh.OsFromString(flags.osName)
-		if flags.Os == spotsh.OsInvalid {
-			var message strings.Builder
-			fmt.Fprintf(&message, "unrecognized OS '%v'. Known OS are below:\n", flags.osName)
-			for _, known := range flags.Os.Values() {
-				fmt.Fprintf(&message, "\t%v\n", known.String())
-			}
-			return errors.New(message.String())
-		}
-	}
-
-	awsCfg, err := c.legacyAWSConfig(false, true)
+	global, err := loadLaunchSettings()
 	if err != nil {
 		return err
 	}
-	defaults, err := newLaunchArgsFromSettings(provider.RegionID(awsCfg.Region))
+	opts.OS = global.OperatingSystem()
+	if *osName != "" {
+		opts.OS = spotsh.OsFromString(*osName)
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	if opts.OS == spotsh.OsInvalid {
+		if *osName == "" {
+			return fmt.Errorf("unrecognized default OS %q", global.DefaultOS)
+		}
+		var known []string
+		for _, os := range opts.OS.Values() {
+			known = append(known, os.String())
+		}
+		return fmt.Errorf("unrecognized OS %q, supported values are %s", *osName, strings.Join(known, ", "))
+	}
+
+	if c.region == "all" {
+		return errAggregateRegion
+	}
+	region, err := c.backend.Provider.ResolveRegion(c.ctx, c.region)
 	if err != nil {
 		return err
 	}
-
-	launchArgs := &flags.LaunchEc2SpotArgs
-	if flags.osName == "" {
-		launchArgs.Os = defaults.Os
+	if c.checkUpgrade != nil {
+		c.checkUpgrade()
 	}
-	launchArgs.RootVolSizeInGiB = defaults.RootVolSizeInGiB
-	launchArgs.KeyPair = defaults.KeyPair
-	launchArgs.SecurityGroupId = defaults.SecurityGroupId
-	launchArgs.InstanceTypes = defaults.InstanceTypes
-	launchArgs.MaxSpotPrice = defaults.MaxSpotPrice
-	f.Visit(func(option *flag.Flag) {
-		switch option.Name {
-		case "key":
-			launchArgs.KeyPair = flags.keyPair
-		case "sgid":
-			launchArgs.SecurityGroupId = flags.securityGroup
-		case "types":
-			launchArgs.InstanceTypes = string2iTypeSlice(flags.typeList)
-		case "spotprice":
-			launchArgs.MaxSpotPrice = flags.maxPrice
-		}
-	})
-	launchArgs.AzNames = string2StringSlice(flags.azList)
-	if usesAMI && launchArgs.User == "" {
-		amiUser, err := ec2.GetAmiUser(awsCfg, launchArgs.AmiId, launchArgs.AmiName)
-		if err != nil || amiUser == "" {
-			return errMissingAMIUserFlag
-		}
-		launchArgs.User = amiUser
-	}
-
-	launchResult, err := spot.LaunchEc2Spot(c.ctx, awsCfg, launchArgs)
+	instance, err := c.backend.Provider.Launch(c.ctx, region, opts, overrides)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Launched %v (%v@%v)\n", launchResult.InstanceId, launchResult.User, launchResult.PublicIp)
-	return nil
+	_, err = fmt.Fprintf(c.out, "Launched %s\n", instance.ID())
+	return err
 }
 
-func string2iTypeSlice(iTypeList string) []types.InstanceType {
-	iTypes := make([]types.InstanceType, 0)
-
-	for _, iType := range strings.Split(iTypeList, ",") {
-		if iType == "" {
-			continue
-		}
-		iTypes = append(iTypes, types.InstanceType(iType))
+func loadLaunchSettings() (config.Settings, error) {
+	file, err := config.GlobalFile()
+	if err != nil {
+		return config.Settings{}, err
 	}
-
-	return iTypes
-}
-
-func string2StringSlice(strList string) []string {
-	strs := make([]string, 0)
-
-	for _, str := range strings.Split(strList, ",") {
-		str = strings.TrimSpace(str)
-		if str == "" {
-			continue
-		}
-		strs = append(strs, str)
-	}
-
-	return strs
+	return file.Load()
 }

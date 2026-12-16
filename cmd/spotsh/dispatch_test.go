@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -47,10 +49,11 @@ func newDispatchFixture(t *testing.T) (cli, *dispatchProvider, *bytes.Buffer, *b
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 
 	fake := &dispatchProvider{}
-	backends := append(registeredBackends(), backend{
-		provider: fake,
-		bindLaunchFlags: func(f *flag.FlagSet, _ *launchFlags) {
+	backends := append(registeredBackends(), backend.Backend{
+		Provider: fake,
+		BindLaunchFlags: func(f *flag.FlagSet, _ *spotsh.InstanceLaunchOptions, _ provider.RegionID) (provider.LaunchArgs, func() error) {
 			f.String("fixture-flavor", "", "Fixture shell flavor")
+			return nil, nil
 		},
 	})
 	var out, errOut bytes.Buffer

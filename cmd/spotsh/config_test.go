@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -91,7 +92,7 @@ func TestConfigVisitsEditorsOffline(t *testing.T) {
 			var calls []provider.ProviderID
 			first := &configTestProvider{id: "test/first", calls: &calls}
 			second := &configTestProvider{id: "test/second", calls: &calls}
-			c.backends = append(registeredBackends(), backend{provider: first}, backend{provider: second})
+			c.backends = append(registeredBackends(), backend.Backend{Provider: first}, backend.Backend{Provider: second})
 			c.in = strings.NewReader(test.input)
 			if err := c.run([]string{"--region", "edit-region", "config"}); err != nil {
 				t.Fatalf("config: %v\n%s", err, out)
@@ -193,7 +194,7 @@ func TestConfigMigrationOrdersOffline(t *testing.T) {
 				}
 				calls := []provider.ProviderID{}
 				fake := &configTestProvider{id: fixtureBackendID, calls: &calls}
-				c.backends[1].provider = fake
+				c.backends[1].Provider = fake
 				installConfigWireGuard(t)
 				c.in = strings.NewReader("\n\ny\nus-east-1\n\ny\nnew-east\n\n\n\ny\nnext editor\n")
 				if err := c.run([]string{"--region", "us-east-1", "config"}); err != nil {

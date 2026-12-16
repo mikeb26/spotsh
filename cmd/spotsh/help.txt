@@ -50,11 +50,8 @@ INFOFLAGS:                                      | DEFAULT
   --all                                         | false; (alias for --instances\
                                                   --keys --vpcs --images)
 
-IMAGEFLAGS:                                     | DEFAULT
-  --instance-id <EC2_instance_id>               | existing spotsh
-                                                  instance if running
-  --name                                        | none
-  --desc                                        | none
+Use image --name NAME to capture an existing shell. Use --desc TEXT for
+an optional description and --instance-id ID for an exact lookup.
 
 OPERATING_SYSTEM:
   When launching an instance the operating system to launch with can

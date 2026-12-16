@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
+	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -168,40 +169,28 @@ func (c *cli) terminateMain(args []string) error {
 }
 
 func (c *cli) imageMain(args []string) error {
-	var name, desc, instanceId string
 	f := c.flagSet("spotsh image")
-	f.StringVar(&name, "name", "", "The name of the AMI to be created")
-	f.StringVar(&desc, "desc", "", "The description of the AMI to be created")
-	f.StringVar(&instanceId, "instance-id", "", "EC2 instance id")
-
-	err := f.Parse(args)
-	if err != nil {
-		return fmt.Errorf("Failed to create AMI: %w", err)
+	name := f.String("name", "", "Name of the new image")
+	desc := f.String("desc", "", "Description of the new image")
+	id := f.String("instance-id", "", "ID of the shell to capture")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if *name == "" {
+		return errMissingImageName
 	}
 
-	if name == "" {
-		return errMissingAMINameFlag
-	}
-
-	awsCfg, err := c.legacyAWSConfig(false, true)
+	instance, _, err := c.selectInstance(spotsh.InstanceID(*id), false)
 	if err != nil {
 		return err
 	}
-	selectedInstance, err := selectLegacyInstance(awsCfg, instanceId)
+	image, err := instance.CreateImage(c.ctx, *name, *desc)
 	if err != nil {
-		return err
+		return fmt.Errorf("create image from instance %s: %w", instance.ID(), err)
 	}
 
-	amiId, err := ec2.CreateImage(awsCfg, selectedInstance.InstanceId, name,
-		desc)
-	if err != nil {
-		return fmt.Errorf("Failed to create AMI: %w", err)
-	}
-
-	fmt.Printf("Created AMI %v from instance %v\n", amiId,
-		selectedInstance.InstanceId)
-
-	return nil
+	_, err = fmt.Fprintf(c.out, "Created image %s from instance %s\n", image.ID(), instance.ID())
+	return err
 }
 
 func (c *cli) parseInstanceArgs(cmdName string, args []string) (string, []string, error) {

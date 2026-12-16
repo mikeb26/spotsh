@@ -4,6 +4,12 @@
  */
 package vpn
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
-var errIncompleteSession = errors.New("VPN session requires a provider ID, region and instance ID")
+var (
+	errIncompleteSession  = errors.New("VPN session requires a provider ID, region and instance ID")
+	errUnsupportedGuestOS = fmt.Errorf("VPN server setup requires an Amazon Linux 2023 guest: %w", errors.ErrUnsupported)
+)

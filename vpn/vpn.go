@@ -46,10 +46,36 @@ var teardownVpnClientText string
 // Start configures WireGuard over dest and then installs local routing to a
 // WireGuard UDP endpoint in host:port form. The context controls the SSH calls.
 func Start(ctx context.Context, configDir string, dest ssh.Destination, endpoint string, verbose bool) error {
+	if err := checkGuestOS(ctx, dest); err != nil {
+		return err
+	}
 	if err := startVpnServer(ctx, configDir, dest, verbose); err != nil {
 		return err
 	}
 	return startVpnClient(ctx, configDir, dest, endpoint, verbose)
+}
+
+// checkGuestOS reads the running guest's OS before uploading the setup script.
+func checkGuestOS(ctx context.Context, dest ssh.Destination) error {
+	release, err := runRemote(ctx, dest, nil, "cat", "/etc/os-release")
+	if err != nil {
+		return fmt.Errorf("read VPN server OS: %w", err)
+	}
+
+	var id, version string
+	for _, line := range strings.Split(release, "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		switch key {
+		case "ID":
+			id = strings.Trim(value, `"'`)
+		case "VERSION_ID":
+			version = strings.Trim(value, `"'`)
+		}
+	}
+	if id != "amzn" || version != "2023" {
+		return errUnsupportedGuestOS
+	}
+	return nil
 }
 
 // SetupClientKeys creates the local WireGuard keys in configDir if they are missing.

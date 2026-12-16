@@ -92,6 +92,7 @@ while [[ "$#" -gt 0 && "$1" != -- ]]; do shift; done
 [[ "$#" -ge 2 ]] || exit 1
 shift 2
 case "$*" in
+    'cat /etc/os-release') printf 'ID=amzn\nVERSION_ID=2023\n' ;;
     'mkdir -p vpn'|'chmod 755 vpn/setupVpnServer.sh'|'cd vpn; ./setupVpnServer.sh test-client-public-key vpn.server.key.public')
         exit 0 ;;
     'cat >vpn/setupVpnServer.sh')

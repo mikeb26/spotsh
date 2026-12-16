@@ -165,6 +165,27 @@ func TestSessionExplicitStopRecoversWithoutReadableRecord(t *testing.T) {
 	}
 }
 
+func TestSessionChecksGuestOSBeforeChangingRouting(t *testing.T) {
+	for _, release := range []string{"ID=ubuntu\nVERSION_ID=24.04", "ID=amzn\nVERSION_ID=2", "unreadable"} {
+		t.Run(release, func(t *testing.T) {
+			path, link := mockSessionCommands(t)
+			t.Setenv("GUEST_RELEASE", release)
+			target := Session{ProviderID: "test/backend", Region: "test-region", InstanceID: "test"}
+			err := startTestSession(target)
+			if release == "unreadable" {
+				if err == nil || !strings.Contains(err.Error(), "read VPN server OS") {
+					t.Fatalf("start error = %v", err)
+				}
+			} else if !errors.Is(err, errors.ErrUnsupported) {
+				t.Fatalf("start error = %v, want unsupported guest", err)
+			}
+			assertSessionFile(t, path, false)
+			assertSessionFile(t, link, false)
+			assertSessionFile(t, os.Getenv("SERVER_SETUP"), false)
+		})
+	}
+}
+
 func mockSessionCommands(t *testing.T) (path, link string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -176,10 +197,15 @@ func mockSessionCommands(t *testing.T) (path, link string) {
 	t.Setenv("CALL_LOG", filepath.Join(dir, "calls"))
 	t.Setenv("SCENARIO", "success")
 	t.Setenv("VPN_SESSION_LINK", link)
+	t.Setenv("GUEST_RELEASE", "NAME=\"Amazon Linux\"\nID=amzn\nVERSION_ID=\"2023\"")
+	t.Setenv("SERVER_SETUP", filepath.Join(dir, "server-setup"))
 	sshClient := `#!/bin/bash
 case "$*" in
     *' cat vpn/vpn.server.key.public') printf 'test-server-public-key\n' ;;
-    *' cat >vpn/setupVpnServer.sh') cat >/dev/null ;;
+    *' cat /etc/os-release')
+        if [[ "$GUEST_RELEASE" == unreadable ]]; then exit 1; fi
+        printf '%s\n' "$GUEST_RELEASE" ;;
+    *' cat >vpn/setupVpnServer.sh') cat > "$SERVER_SETUP" ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(sshClient), 0700); err != nil {

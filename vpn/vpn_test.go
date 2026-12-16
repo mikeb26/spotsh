@@ -33,6 +33,7 @@ while [[ "$#" -gt 0 && "$1" != -- ]]; do shift; done
 [[ "$#" -ge 2 ]] || exit 1
 shift 2
 case "$*" in
+    'cat /etc/os-release') printf 'ID=amzn\nVERSION_ID=2023\n' ;;
     'mkdir -p vpn'|'chmod 755 vpn/setupVpnServer.sh'|'cd vpn; ./setupVpnServer.sh -v test-public-key vpn.server.key.public')
         exit 0 ;;
     'cat >vpn/setupVpnServer.sh')
@@ -77,6 +78,7 @@ esac
 	prefix := fmt.Sprintf("-o\nConnectTimeout=5\n-i\nssh identity file\n-p\n%d\n-o\nStrictHostKeyChecking=accept-new\n--\nguest@ssh.example.test\n", alternateSSHPort)
 	var want strings.Builder
 	for _, remote := range []string{
+		"cat\n/etc/os-release",
 		"mkdir\n-p\nvpn",
 		"cat\n>vpn/setupVpnServer.sh",
 		"chmod\n755\nvpn/setupVpnServer.sh",

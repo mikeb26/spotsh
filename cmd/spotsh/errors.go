@@ -14,6 +14,7 @@ var (
 	errUnexpectedUserFlag       = errors.New("--user is automatically determined by default or when --os is specified")
 	errMissingAMINameFlag       = errors.New("--name must be specified when creating an AMI")
 	errNoRunningInstances       = errors.New("No spotsh instances running")
+	errNoBackendsToConfigure    = errors.New("no backends registered for configuration")
 	errVPNUnsupportedOS         = errors.New("spotsh vpn is only currently supported on Amazon Linux 2023 spot instances")
 	errMissingVPNAction         = errors.New("spotsh vpn <start|stop> must be specified")
 	errLatestReleaseMissingTag  = errors.New("Could not parse " + latestReleaseURL)

@@ -29,6 +29,7 @@ type cli struct {
 	backends     []backend
 	backend      backend
 	region       provider.RegionID
+	in           io.Reader
 	out, errOut  io.Writer
 	checkUpgrade func() bool
 }
@@ -139,6 +140,7 @@ func main() {
 	c := cli{
 		ctx:          context.Background(),
 		backends:     registeredBackends(),
+		in:           os.Stdin,
 		out:          os.Stdout,
 		errOut:       os.Stderr,
 		checkUpgrade: checkAndPrintUpgradeWarning,

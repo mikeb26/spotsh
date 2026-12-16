@@ -19,23 +19,11 @@ import (
 
 	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/internal/config"
+	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/ssh"
-	"github.com/mikeb26/spotsh/vpn"
 )
-
-type Prefs struct {
-	Os               string            `json:",omitempty"`
-	InstanceTypes    []string          `json:",omitempty"`
-	KeyPairs         map[string]string `json:",omitempty"`
-	SecurityGroups   map[string]string `json:",omitempty"`
-	MaxSpotPrice     string            `json:",omitempty"`
-	RootVolSizeInGiB int32             `json:",omitempty"`
-
-	keyPair       string
-	securityGroup string
-}
 
 func (c *cli) infoMain(args []string) error {
 
@@ -189,7 +177,7 @@ func (c *cli) launchMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	defaults, err := newLaunchArgsFromPrefs(awsCfg)
+	defaults, err := newLaunchArgsFromSettings(provider.RegionID(awsCfg.Region))
 	if err != nil {
 		return err
 	}
@@ -232,20 +220,6 @@ func (c *cli) launchMain(args []string) error {
 	return nil
 }
 
-func iTypeSlice2String(iTypes []types.InstanceType) string {
-	var iTypeList string
-
-	for _, iType := range iTypes {
-		if iTypeList == "" {
-			iTypeList = string(iType)
-		} else {
-			iTypeList += "," + string(iType)
-		}
-	}
-
-	return iTypeList
-}
-
 func string2iTypeSlice(iTypeList string) []types.InstanceType {
 	iTypes := make([]types.InstanceType, 0)
 
@@ -271,16 +245,6 @@ func string2StringSlice(strList string) []string {
 	}
 
 	return strs
-}
-
-func stringSlice2iTypeSlice(iTypesStr []string) []types.InstanceType {
-	iTypes := make([]types.InstanceType, 0)
-
-	for _, iType := range iTypesStr {
-		iTypes = append(iTypes, types.InstanceType(iType))
-	}
-
-	return iTypes
 }
 
 func (c *cli) terminateMain(args []string) error {
@@ -410,7 +374,7 @@ func selectShell(awsCfg aws.Config, canLaunch bool,
 		ec2.DefaultTagPrefix)
 	if err == nil && len(launchResults) == 0 {
 		if canLaunch {
-			launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
+			launchArgs, err := newLaunchArgsFromSettings(provider.RegionID(awsCfg.Region))
 			if err != nil {
 				return nil, err
 			}
@@ -465,251 +429,21 @@ func (c *cli) sshCommon(canLaunch bool, args []string) error {
 	return nil
 }
 
-func loadConfigPrefs(awsCfg aws.Config, configFilePath string, prefs *Prefs) error {
-	err := config.ReadJSON(configFilePath, prefs)
-	if errors.Is(err, os.ErrNotExist) {
-		// defaults
-		return nil
-	}
-
-	if err != nil {
-		return err
-	}
-
-	prefs.keyPair = prefs.KeyPairs[awsCfg.Region]
-	prefs.securityGroup = prefs.SecurityGroups[awsCfg.Region]
-
-	return nil
-}
-
-func newPrefs() *Prefs {
-	ret := &Prefs{
-		KeyPairs:       make(map[string]string),
-		SecurityGroups: make(map[string]string),
-		InstanceTypes:  make([]string, 0),
-	}
-
-	return ret
-}
-
-func newLaunchArgsFromPrefs(awsCfg aws.Config) (*spot.LaunchEc2SpotArgs, error) {
-	configFilePath, err := config.LegacyPath()
+func newLaunchArgsFromSettings(region provider.RegionID) (*spot.LaunchEc2SpotArgs, error) {
+	args, err := spot.LocalLaunchDefaults(region)
 	if err != nil {
 		return nil, err
 	}
-
-	prefs := newPrefs()
-	err = loadConfigPrefs(awsCfg, configFilePath, prefs)
+	file, err := config.GlobalFile()
 	if err != nil {
 		return nil, err
 	}
-
-	launchArgs := &spot.LaunchEc2SpotArgs{
-		Os:               spotsh.OsFromString(prefs.Os),
-		KeyPair:          prefs.keyPair,
-		SecurityGroupId:  prefs.securityGroup,
-		InstanceTypes:    stringSlice2iTypeSlice(prefs.InstanceTypes),
-		MaxSpotPrice:     prefs.MaxSpotPrice,
-		RootVolSizeInGiB: prefs.RootVolSizeInGiB,
-	}
-
-	return launchArgs, nil
-}
-
-func (c *cli) configMain(args []string) error {
-	if err := c.flagSet("spotsh config").Parse(args); err != nil {
-		return err
-	}
-	awsCfg, err := c.loadAWSConfig(c.region)
+	settings, err := file.Load()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	err = prefsMain(awsCfg)
-	if err != nil {
-		return err
-	}
-	err = vpn.SetupClientKeys(configDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to setup vpn client keys; please install wireguard & re-run config to use spotsh's vpn feature: %v\n",
-			err)
-		err = nil
-	}
-
-	return err
-}
-
-func prefsMain(awsCfg aws.Config) error {
-	configFilePath, err := config.LegacyPath()
-	if err != nil {
-		return err
-	}
-
-	prefs := newPrefs()
-	err = loadConfigPrefs(awsCfg, configFilePath, prefs)
-	if err != nil {
-		return err
-	}
-
-	os := spotsh.DefaultOperatingSystem
-	if prefs.Os != "" {
-		os = spotsh.OsFromString(prefs.Os)
-	}
-
-	fmt.Printf("Setting spotsh preferences...\n")
-	// set os pref
-	fmt.Printf("Default operating system: \"%v\" (%v) Change? (Y/N) [N]: ",
-		os, os.Description())
-	changePref := "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		fmt.Printf("  Available OS's: \n")
-		for _, osTmp := range os.Values() {
-			fmt.Printf("    \"%v\" (%v)\n", osTmp, osTmp.Description())
-		}
-		fmt.Printf("  Enter preferred default operating system: ")
-		newOsStr := ""
-		fmt.Scanf("%s", &newOsStr)
-		newOsStr = strings.TrimSpace(newOsStr)
-		newOsStr = strings.Split(newOsStr, " ")[0]
-		newOsStr = strings.Trim(newOsStr, "\"")
-		os = spotsh.OsFromString(newOsStr)
-		if os == spotsh.OsInvalid {
-			return fmt.Errorf("No such os \"%v\" supported", newOsStr)
-		}
-		prefs.Os = newOsStr
-	}
-
-	// set itype pref
-	iTypeList := iTypeSlice2String(spot.DefaultInstanceTypes)
-	if len(prefs.InstanceTypes) > 0 {
-		iTypeList = iTypeSlice2String(stringSlice2iTypeSlice(prefs.InstanceTypes))
-	}
-	fmt.Printf("Default instance types: %v Change? (Y/N) [N]: ", iTypeList)
-	changePref = "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		fmt.Printf("  see https://aws.amazon.com/ec2/instance-types/ for a complete list\n")
-		fmt.Printf("  Enter preferred default instance types: ")
-		newItypeList := ""
-		fmt.Scanf("%s", &newItypeList)
-		newItypeList = strings.TrimSpace(newItypeList)
-		newItypeList = strings.Split(newItypeList, " ")[0]
-		prefs.InstanceTypes = strings.Split(newItypeList, ",")
-	}
-
-	// set key pref
-	keyPair := ec2.GetDefaultKeyName(awsCfg)
-	if prefs.KeyPairs[awsCfg.Region] != "" {
-		keyPair = prefs.KeyPairs[awsCfg.Region]
-	}
-	fmt.Printf("Default keypair: %v Change? (Y/N) [N]: ", keyPair)
-	changePref = "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		existingKeys, err := ec2.LookupKeys(awsCfg)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("  Available keypairs: \n")
-		for _, existingKey := range existingKeys.Keys {
-			if existingKey.LocalKeyFile == "" {
-				existingKey.LocalKeyFile = "<not present>"
-			}
-			fmt.Printf("    %v (%v)\n", existingKey.Name,
-				existingKey.LocalKeyFile)
-		}
-		fmt.Printf("  Enter preferred default keypair: ")
-		newKey := ""
-		fmt.Scanf("%s", &newKey)
-		newKey = strings.TrimSpace(newKey)
-		newKey = strings.Split(newKey, " ")[0]
-		prefs.KeyPairs[awsCfg.Region] = newKey
-		prefs.keyPair = newKey
-	}
-
-	// set security group pref
-	sgId, err := ec2.GetDefaultSecurityGroupId(awsCfg)
-	if err != nil {
-		sgId = "<none>"
-	}
-	if prefs.SecurityGroups[awsCfg.Region] != "" {
-		sgId = prefs.SecurityGroups[awsCfg.Region]
-	}
-	fmt.Printf("Default security group id: %v Change? (Y/N) [N]: ", sgId)
-	changePref = "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		existingSgs, err := ec2.LookupVpcSecurityGroups(awsCfg)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("  Available Security Groups: \n")
-		for _, vpc := range existingSgs.Vpcs {
-			if vpc.Default {
-				fmt.Printf("    Vpc %v (default):\n", vpc.Id)
-			} else {
-				fmt.Printf("    Vpc %v:\n", vpc.Id)
-			}
-			for _, sg := range vpc.Sgs {
-				fmt.Printf("      %v\n", sg.Id)
-			}
-		}
-		fmt.Printf("  Enter preferred default security group: ")
-		newSgId := ""
-		fmt.Scanf("%s", &newSgId)
-		newSgId = strings.TrimSpace(newSgId)
-		newSgId = strings.Split(newSgId, " ")[0]
-		prefs.SecurityGroups[awsCfg.Region] = newSgId
-		prefs.securityGroup = newSgId
-	}
-
-	// set max spot price pref
-	spotPrice := spot.DefaultMaxSpotPrice
-	if prefs.MaxSpotPrice != "" {
-		spotPrice = prefs.MaxSpotPrice
-	}
-	fmt.Printf("Default max spot price: $%v/hour Change? (Y/N) [N]: ",
-		spotPrice)
-	changePref = "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		fmt.Printf("  Enter preferred max spot price: ")
-		newSpotPrice := ""
-		fmt.Scanf("%s", &newSpotPrice)
-		newSpotPrice = strings.TrimSpace(newSpotPrice)
-		newSpotPrice = strings.Trim(newSpotPrice, "$")
-		newSpotPrice = strings.Split(newSpotPrice, " ")[0]
-		newSpotPrice = strings.Split(newSpotPrice, "/")[0]
-		prefs.MaxSpotPrice = newSpotPrice
-	}
-
-	// set root vol size pref
-	rootVolSize := spot.DefaultRootVolSizeInGiB
-	if prefs.RootVolSizeInGiB != 0 {
-		rootVolSize = prefs.RootVolSizeInGiB
-	}
-	fmt.Printf("Default root vol size: %v GiB Change? (Y/N) [N]: ",
-		rootVolSize)
-	changePref = "N"
-	fmt.Scanf("%s", &changePref)
-	changePref = strings.ToUpper(strings.TrimSpace(changePref))
-	if changePref[0] == 'Y' {
-		fmt.Printf("  Enter preferred root vol size in GiB: ")
-		newRootVolSize := int32(0)
-		fmt.Scanf("%d", &newRootVolSize)
-		prefs.RootVolSizeInGiB = newRootVolSize
-	}
-
-	return config.File[Prefs]{Path: configFilePath}.Save(*prefs)
+	args.Os = settings.OperatingSystem()
+	return &args, nil
 }
 
 func (c *cli) priceMain(args []string) error {
@@ -731,14 +465,11 @@ func (c *cli) priceMain(args []string) error {
 		return err
 	}
 	if iTypes == nil {
-		launchArgs, err := newLaunchArgsFromPrefs(awsCfg)
+		defaults, err := spot.LocalLaunchDefaults(provider.RegionID(awsCfg.Region))
 		if err != nil {
 			return err
 		}
-		iTypes = launchArgs.InstanceTypes
-		if len(iTypes) == 0 {
-			iTypes = spot.DefaultInstanceTypes
-		}
+		iTypes = defaults.InstanceTypes
 	}
 	lookupResult, err := spot.LookupEc2SpotPrices(awsCfg, iTypes)
 	if err != nil {

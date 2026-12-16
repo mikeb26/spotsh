@@ -4,6 +4,11 @@ Backend selection uses --backend, the saved default, then aws/ec2/spot.
 The region defaults to the selected backend's saved region or its vendor default.
 Use --region all with info or price.
 
+Use config to edit the default backend and operating system, then open
+any registered backend editor. Use --region before config to hint which
+region to edit. Use config --default-backend ID to save the default backend
+without opening any editors.
+
 By default when command is not specified spotsh will attempt to ssh to
 an existing spot shell instance. If a spot shell instance does not
 exist, it will be created. The OpenSSH ssh and scp clients are located

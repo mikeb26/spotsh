@@ -16,6 +16,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
+	"github.com/mikeb26/spotsh/vpn"
 )
 
 func GetDefaultSecurityGroupId(awsCfg aws.Config) (string, error) {
@@ -60,12 +62,6 @@ func parseExternalIP(externalIP string) (net.IP, error) {
 func addSshIngressRule(ctx context.Context, host string, externalIP string,
 	ec2Client *ec2.Client, sgId string) error {
 	return addPortIngressRule(ctx, host, externalIP, "tcp", 22, "ssh", ec2Client,
-		sgId)
-}
-
-func addVpnIngressRule(ctx context.Context, host string, externalIP string,
-	ec2Client *ec2.Client, sgId string) error {
-	return addPortIngressRule(ctx, host, externalIP, "udp", 26026, "WireGuard", ec2Client,
 		sgId)
 }
 
@@ -114,11 +110,6 @@ func hasSshIngressRule(ctx context.Context, externalIP string,
 	return hasPortIngressRule(ctx, externalIP, "tcp", 22, ec2Client, sgId)
 }
 
-func hasVpnIngressRule(ctx context.Context, externalIP string,
-	ec2Client *ec2.Client, sgId string) (bool, error) {
-	return hasPortIngressRule(ctx, externalIP, "udp", 26026, ec2Client, sgId)
-}
-
 func hasPortIngressRule(ctx context.Context, externalIP string, protocol string,
 	port int32, ec2Client *ec2.Client, sgId string) (bool, error) {
 
@@ -149,10 +140,6 @@ func hasPortIngressRule(ctx context.Context, externalIP string, protocol string,
 
 func sshPermissionCoversIP(perm types.IpPermission, ip net.IP) bool {
 	return portPermissionCoversIP(perm, ip, "tcp", 22)
-}
-
-func vpnPermissionCoversIP(perm types.IpPermission, ip net.IP) bool {
-	return portPermissionCoversIP(perm, ip, "udp", 26026)
 }
 
 func portPermissionCoversIP(perm types.IpPermission, ip net.IP, protocol string,
@@ -232,22 +219,26 @@ func EnsureSSHIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP s
 }
 
 // CheckOrAddVpnIngressRule allows WireGuard traffic from this host only.
-// VPN clients route all IPv4 traffic through the spot instance, so without
-// this rule the new default route would send traffic into a blocked tunnel.
+//
+// Deprecated: Use EnsureUDPIngress to prepare a caller-selected UDP port.
 func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
+	ctx := context.Background()
+	externalIP, err := ExternalIP(ctx)
+	if err != nil {
+		return err
+	}
+	return EnsureUDPIngress(ctx, awsCfg, sgId, externalIP, vpn.WireGuardPort)
+}
+
+// EnsureUDPIngress allows the requested UDP port from the given public IP if needed.
+func EnsureUDPIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP string, port uint16) error {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	host, err := os.Hostname()
 	if err != nil {
 		host = "localhost"
 	}
 
-	ctx := context.Background()
-	externalIP, err := ExternalIP(ctx)
-	if err != nil {
-		return err
-	}
-
-	hasRule, err := hasVpnIngressRule(ctx, externalIP, ec2Client, sgId)
+	hasRule, err := hasPortIngressRule(ctx, externalIP, "udp", int32(port), ec2Client, sgId)
 	if err != nil {
 		return err
 	}
@@ -255,7 +246,7 @@ func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
 		return nil
 	}
 
-	return addVpnIngressRule(ctx, host, externalIP, ec2Client, sgId)
+	return addPortIngressRule(ctx, host, externalIP, "udp", int32(port), fmt.Sprintf("UDP port %d", port), ec2Client, sgId)
 }
 
 func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) {

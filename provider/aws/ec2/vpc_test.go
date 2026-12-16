@@ -114,7 +114,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 	}
 }
 
-func TestVpnPermissionCoversIP(t *testing.T) {
+func TestUDPPermissionCoversIP(t *testing.T) {
+	const port = 55042
 	ip := net.ParseIP("203.0.113.42")
 	if ip == nil {
 		t.Fatal("failed to parse test IP")
@@ -126,11 +127,11 @@ func TestVpnPermissionCoversIP(t *testing.T) {
 		want bool
 	}{
 		{
-			name: "ipv4 covered by WireGuard UDP cidr",
+			name: "IPv4 covered by UDP CIDR",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("udp"),
-				FromPort:   awssdk.Int32(26026),
-				ToPort:     awssdk.Int32(26026),
+				FromPort:   awssdk.Int32(port),
+				ToPort:     awssdk.Int32(port),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.0/24")},
 				},
@@ -138,7 +139,7 @@ func TestVpnPermissionCoversIP(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "tcp ssh rule does not allow WireGuard UDP",
+			name: "tcp ssh rule does not allow the UDP port",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
 				FromPort:   awssdk.Int32(22),
@@ -150,7 +151,7 @@ func TestVpnPermissionCoversIP(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "all protocols and port range allow WireGuard",
+			name: "all protocols and port range allow the UDP port",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("-1"),
 				IpRanges: []ec2types.IpRange{
@@ -163,8 +164,8 @@ func TestVpnPermissionCoversIP(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := vpnPermissionCoversIP(tt.perm, ip); got != tt.want {
-				t.Fatalf("vpnPermissionCoversIP() = %v, want %v", got, tt.want)
+			if got := portPermissionCoversIP(tt.perm, ip, "udp", port); got != tt.want {
+				t.Fatalf("portPermissionCoversIP() = %v, want %v", got, tt.want)
 			}
 		})
 	}

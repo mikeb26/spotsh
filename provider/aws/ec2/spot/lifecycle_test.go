@@ -18,7 +18,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
-	providerec2 "github.com/mikeb26/spotsh/provider/aws/ec2"
 )
 
 const captureTestSource = `<item><instanceId>i-paused</instanceId><tagSet>
@@ -67,15 +66,8 @@ func TestSpotInstanceTerminateOffline(t *testing.T) {
 	if err := inst.Terminate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := regionalConfig(ctx, spotTestWest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := TerminateInstance(cfg, "i-paused"); err != nil {
-		t.Fatalf("legacy TerminateInstance() = %v", err)
-	}
-	if got := terminations.Load(); got != 2 {
-		t.Errorf("termination request count = %d, want 2", got)
+	if got := terminations.Load(); got != 1 {
+		t.Errorf("termination request count = %d, want 1", got)
 	}
 	if got := descriptions.Load(); got != 1 {
 		t.Errorf("instance description request count = %d, want one discovery request", got)
@@ -144,9 +136,9 @@ func TestSpotInstanceCaptureOffline(t *testing.T) {
 				if r.Form.Has("Description") {
 					t.Error("CreateImage sent an omitted description")
 				}
-			case "capture-legacy":
+			case "capture-with-description":
 				if got := r.Form.Get("Description"); got != "saved shell" {
-					t.Errorf("legacy CreateImage description = %q, want saved shell", got)
+					t.Errorf("CreateImage description = %q, want saved shell", got)
 				}
 			case "capture-missing-id":
 				fmt.Fprint(w, `<CreateImageResponse/>`)
@@ -184,12 +176,8 @@ func TestSpotInstanceCaptureOffline(t *testing.T) {
 	if image, err := inst.CreateImage(ctx, "capture-missing-id", ""); image != nil || err == nil || !strings.Contains(err.Error(), "no ID") {
 		t.Errorf("CreateImage() with missing ID = %v, %v, want an error and nil image", image, err)
 	}
-	cfg, err := regionalConfig(ctx, spotTestWest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id, err := providerec2.CreateImage(cfg, "i-paused", "capture-legacy", "saved shell"); id != "ami-captured" || err != nil {
-		t.Errorf("legacy CreateImage() = %q, %v, want ami-captured", id, err)
+	if image, err := inst.CreateImage(ctx, "capture-with-description", "saved shell"); err != nil || image == nil || image.ID() != "ami-captured" {
+		t.Errorf("CreateImage() with description = %v, %v, want ami-captured", image, err)
 	}
 }
 

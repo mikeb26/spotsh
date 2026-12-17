@@ -101,10 +101,9 @@ func TestRegionalImageInventoryOffline(t *testing.T) {
 				}
 			})
 			images, err := ListImages(context.Background(), cfg)
-			legacy, legacyErr := LookupImages(cfg)
 			if test.fail {
-				if images != nil || !isRegionalImageDenied(err) || len(legacy.Images) != 0 || !isRegionalImageDenied(legacyErr) {
-					t.Fatalf("incomplete list returned %v, %v and legacy list %v, %v", images, err, legacy, legacyErr)
+				if images != nil || !isRegionalImageDenied(err) {
+					t.Fatalf("incomplete list returned %v, %v", images, err)
 				}
 				return
 			}
@@ -119,9 +118,6 @@ func TestRegionalImageInventoryOffline(t *testing.T) {
 			}
 			if state, err := images[1].State(); state != spotsh.ImageStateUnknown || err != nil {
 				t.Errorf("omitted state = %q, %v", state, err)
-			}
-			if legacyErr != nil || len(legacy.Images) != 2 || legacy.Images["ami-second"].Ownership != "self" {
-				t.Fatalf("legacy inventory = %v, %v, want both pages", legacy, legacyErr)
 			}
 		})
 	}
@@ -343,12 +339,8 @@ func TestRegionalImageCapacityOffline(t *testing.T) {
 				}
 			}
 
-			legacy, err := LookupImages(cfg)
-			if err != nil || len(legacy.Images) != 3 {
-				t.Fatalf("legacy LookupImages() = %v, %v, want all AMIs", legacy, err)
-			}
-			if id, err := GetAmiIdFromName(cfg, ec2.NewFromConfig(cfg), "capacity"); id != "ami-capacity" || err != nil {
-				t.Errorf("GetAmiIdFromName() = %q, %v, want ami-capacity", id, err)
+			if id, err := AmiIDFromName(t.Context(), ec2.NewFromConfig(cfg), "capacity"); id != "ami-capacity" || err != nil {
+				t.Errorf("AmiIDFromName() = %q, %v, want ami-capacity", id, err)
 			}
 			if calls := snapshotCalls.Load(); calls != 2 {
 				t.Errorf("DescribeSnapshots called %d times, want one batched request with two pages", calls)

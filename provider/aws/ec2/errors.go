@@ -9,7 +9,6 @@ import "errors"
 var (
 	errListedAMIWithoutID      = errors.New("list account-owned AMIs: EC2 returned an image without an ID")
 	errMissingAMIOS            = errors.New("Must specify os type to determine latest ami")
-	errConflictingAMI          = errors.New("Ami id and ami name are mutually exclusive; please specify one or the other")
 	errMissingAMIID            = errors.New("AMI ID is required")
 	errNoNewAMIID              = errors.New("EC2 returned no ID for the new AMI")
 	errNegativeSnapshotSize    = errors.New("EC2 returned a negative snapshot size")

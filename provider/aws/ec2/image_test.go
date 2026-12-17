@@ -16,28 +16,15 @@ import (
 	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
 )
 
-func TestLookupImages(t *testing.T) {
-	awsCfg := awstest.LoadConfigOrSkip(t)
-
-	imageResults, err := LookupImages(awsCfg)
+func TestListImages(t *testing.T) {
+	images, err := ListImages(t.Context(), awstest.LoadConfigOrSkip(t))
 	if err != nil {
-		t.Fatalf("Failed to lookup images: %v", err)
+		t.Fatal(err)
 	}
-
-	awsOwnedCount := 0
-	for imageId, image := range imageResults.Images {
-		if imageId != image.Id {
-			t.Errorf("image id inconsistency key %v value %v", imageId,
-				image.Id)
+	for _, image := range images {
+		if image.ID() == "" || image.Owner() != spotsh.ImageOwnerSelf {
+			t.Errorf("expected a self-owned AMI with a nonempty ID, got %q (%s)", image.ID(), image.Owner())
 		}
-		if image.Ownership == "aws" {
-			awsOwnedCount++
-		}
-	}
-
-	if awsOwnedCount != 0 {
-		t.Errorf("LookupImages returned %v aws images but expecting %v",
-			awsOwnedCount, 0)
 	}
 }
 

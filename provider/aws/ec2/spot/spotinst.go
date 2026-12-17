@@ -743,10 +743,6 @@ func formatCreateFleetErrors(fleetErrors []types.CreateFleetError) string {
 	return strings.Join(formattedErrors, "; ")
 }
 
-func TerminateInstance(awsCfg aws.Config, instanceId string) error {
-	return terminateInstance(context.Background(), awsCfg, instanceId)
-}
-
 func terminateInstance(ctx context.Context, awsCfg aws.Config, instanceId string) error {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 
@@ -757,65 +753,4 @@ func terminateInstance(ctx context.Context, awsCfg aws.Config, instanceId string
 	}
 	_, err := ec2Client.TerminateInstances(ctx, termInput)
 	return err
-}
-
-func UpdateTag(awsCfg aws.Config, instanceId string, key string,
-	value string) error {
-	return UpdateTagContext(context.Background(), awsCfg, instanceId, key, value)
-}
-
-// UpdateTagContext updates a tag, respecting cancellation and deadlines.
-func UpdateTagContext(ctx context.Context, awsCfg aws.Config, instanceId string,
-	key string, value string) error {
-
-	ec2Client := ec2.NewFromConfig(awsCfg)
-
-	tagInput := &ec2.CreateTagsInput{
-		Resources: []string{instanceId},
-		Tags: []types.Tag{
-			{
-				Key:   &key,
-				Value: &value,
-			},
-		},
-	}
-
-	_, err := ec2Client.CreateTags(ctx, tagInput)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func GetTagValue(awsCfg aws.Config, instanceId string,
-	key string) (string, error) {
-
-	ec2Client := ec2.NewFromConfig(awsCfg)
-
-	resourceId := "resource-id"
-	keyName := "key"
-	tagInput := &ec2.DescribeTagsInput{
-		Filters: []types.Filter{
-			{
-				Name:   &resourceId,
-				Values: []string{instanceId},
-			},
-			{
-				Name:   &keyName,
-				Values: []string{key},
-			},
-		},
-	}
-
-	tagOutput, err := ec2Client.DescribeTags(context.Background(), tagInput)
-	if err != nil {
-		return "", err
-	}
-
-	if len(tagOutput.Tags) == 0 {
-		return "", nil
-	}
-
-	return *tagOutput.Tags[0].Value, nil
 }

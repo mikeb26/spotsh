@@ -246,10 +246,6 @@ var imageIdTab = []imageIdEntry{
 	},
 }
 
-func GetImageDesc(os spotsh.OperatingSystem) string {
-	return os.Description()
-}
-
 // GetLatestAmi returns the latest AMI ID and default login user for the OS.
 func GetLatestAmi(ctx context.Context, awsCfg aws.Config,
 	os spotsh.OperatingSystem) (string, string, error) {
@@ -333,73 +329,20 @@ func getLatestAmiIdFromImages(images []types.Image) string {
 	return latestAmiId
 }
 
-func GetRootVolName(ctx context.Context, ec2Client *ec2.Client,
-	amiId string) (string, error) {
-
-	dryRun := false
-	descInput := &ec2.DescribeImagesInput{
-		DryRun:   &dryRun,
-		ImageIds: []string{amiId},
-	}
-
-	descOutput, err := ec2Client.DescribeImages(ctx, descInput)
-	if err != nil {
-		return "", err
-	}
-
-	if len(descOutput.Images) != 1 {
-		return "", fmt.Errorf("Unexpected image count returned(%v) for %v description",
-			len(descOutput.Images), amiId)
-	}
-
-	return *descOutput.Images[0].RootDeviceName, nil
-}
-
-func GetAmiIdFromName(awsCfg aws.Config, ec2Client *ec2.Client,
-	amiName string) (string, error) {
-
-	return AmiIDFromName(context.Background(), ec2Client, amiName)
-}
-
 // AmiIDFromName finds an account-owned AMI by its exact name.
 func AmiIDFromName(ctx context.Context, ec2Client *ec2.Client, amiName string) (string, error) {
-	lookupImagesResult, err := lookupImagesCommon(ctx, ec2Client)
+	images, err := listImages(ctx, ec2Client)
 	if err != nil {
 		return "", err
 	}
 
-	for _, imgDesc := range lookupImagesResult.Images {
-		if imgDesc.Name == amiName {
-			return imgDesc.Id, nil
+	for _, image := range images {
+		if aws.ToString(image.description.Name) == amiName {
+			return string(image.ID()), nil
 		}
 	}
 
 	return "", fmt.Errorf("Could not find ami id for %v", amiName)
-}
-
-func GetAmiUser(awsCfg aws.Config, amiId string, amiName string) (string, error) {
-	ec2Client := ec2.NewFromConfig(awsCfg)
-	if amiName != "" {
-		if amiId != "" {
-			return "", errConflictingAMI
-		}
-
-		var err error
-		amiId, err = GetAmiIdFromName(awsCfg, ec2Client, amiName)
-		if err != nil {
-			return "", err
-		}
-	}
-	if amiId == "" {
-		return "", nil
-	}
-
-	image, err := DescribeImage(context.Background(), ec2Client, amiId)
-	if err != nil {
-		return "", err
-	}
-
-	return AmiLoginUser(image.Tags), nil
 }
 
 // DescribeImage looks up an exact regional AMI without ownership or storage enrichment.
@@ -440,52 +383,6 @@ func AmiLoginUser(tags []types.Tag) string {
 		}
 	}
 	return ""
-}
-
-type LookupImageItem struct {
-	Id        string
-	Name      string
-	Ownership string
-}
-
-type LookupImagesResult struct {
-	Images map[string]*LookupImageItem
-}
-
-func LookupImages(awsCfg aws.Config) (LookupImagesResult, error) {
-	ec2Client := ec2.NewFromConfig(awsCfg)
-
-	return lookupImagesCommon(context.Background(), ec2Client)
-}
-
-func lookupImagesCommon(ctx context.Context,
-	ec2Client *ec2.Client) (LookupImagesResult, error) {
-
-	lookupImagesResult := LookupImagesResult{
-		Images: make(map[string]*LookupImageItem),
-	}
-
-	images, err := listImages(ctx, ec2Client)
-	if err != nil {
-		return lookupImagesResult, err
-	}
-
-	for _, image := range images {
-		lookupImageItem := &LookupImageItem{
-			Name:      aws.ToString(image.description.Name),
-			Id:        string(image.ID()),
-			Ownership: string(image.Owner()),
-		}
-
-		lookupImagesResult.Images[lookupImageItem.Id] = lookupImageItem
-	}
-
-	return lookupImagesResult, nil
-}
-
-func CreateImage(awsCfg aws.Config, instanceId string, name string,
-	desc string) (string, error) {
-	return createImage(context.Background(), ec2.NewFromConfig(awsCfg), instanceId, name, desc)
 }
 
 // CaptureImage starts AMI creation and returns the new image without waiting

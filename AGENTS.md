@@ -81,11 +81,20 @@ Agent guidance:
 - Keep commands common to all providers. Stop and consult the user if the CLI appears to need a provider or resource type assertion or if a shared interface needs to change.
 - Use AWS as the source of truth for lifecycle state and prefer instance tags for discovery. Never persist running state locally. Keep VPN session tracking local so the client can restore its network configuration.
 - Reserve `suspending` and `suspended` for resumable instances and use the same selection rule across providers for bare `spotsh`.
+- Include Mike Brown's copyright notice and LICENSE reference in every new file, including tests and scripts. Follow the header in `provider/provider.go`, using the creation year and the file's comment syntax. Keep any shebang first.
 - Run `gofmt` on any modified `.go` files.
+- Follow DRY (Don't Repeat Yourself). Look for existing code to reuse before writing new code. If an existing function does most of what you need, first extract the shared logic into reusable functions in a separate, behavior-preserving commit. Then use those functions to implement the new behavior. Avoid copying a function and making small edits to the copy.
+- Avoid inline anonymous type declarations. When a type is used only within one function, give it a name and define it inside that function. For example, declare `type field struct{ label, value string }` before the loop and range over `[]field{...}`.
+- Prefer named functions and methods. An anonymous function is generally appropriate if its body is three lines or fewer, or if it is a closure in a trivial wrapper that binds an argument for another function.
+- Prefer constructors (`New`, `NewFoo`, or `newFoo`) for nontrivial structs, including argument types like `spot.LaunchArgs`. Set defaults and establish invariants in the constructor so callers receive a ready-to-use value. For example, initialize slices there when the type requires them to be non-nil. Struct literals are fine for simple types like `provider.PriceOptions`.
+- Avoid `NewWithX` constructors for optional settings. Prefer a `WithX` method that configures and returns its receiver so callers can chain options, as in `microvm.New().WithProgress(w)`.
+- Define sentinel errors, errors with fixed messages, and custom error types and their methods in the Go package's `errors.go`. Keep context-specific formatting and wrapping at the call site. Test fixtures can define errors in the tests that use them.
 - Prefer small, targeted changes; avoid introducing new dependencies unless necessary.
 - Keep CLI UX stable:
   - Flag names and help text are user-facing.
   - `cmd/spotsh/help.txt` is embedded and should be updated if command semantics change.
+
+Treat these coding style preferences as guidelines. Use judgment when an exception improves readability.
 
 ## Security / operational safety
 - Never log or exfiltrate AWS credentials, account IDs, or other secrets.

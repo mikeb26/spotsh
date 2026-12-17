@@ -14,4 +14,6 @@ var (
 	errInvalidCallerIdentity  = errors.New("STS returned an invalid caller identity")
 	errInvalidBucket          = errors.New("enter an S3 bucket name")
 	errInvalidBuildRole       = errors.New("enter an IAM build role ARN in the selected account")
+	errMissingBucketRegion    = errors.New("S3 did not return the artifact bucket region")
+	errUnmanagedBuildRole     = errors.New("the reserved build role name is in use by an unmanaged role")
 )

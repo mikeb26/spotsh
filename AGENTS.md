@@ -46,7 +46,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh/...` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, VPN tests mock network, sudo, and AWS operations, and CLI report tests use fake providers and a loopback EC2 endpoint).
-  - `go test -mod=vendor ./provider/aws/lambda/microvm` (region and settings tests use temporary config homes, fake credentials, and loopback endpoints for EC2, Lambda MicroVMs, and STS).
+  - `go test -mod=vendor ./provider/aws/lambda/microvm` (region, settings, and build resource tests use temporary config homes, fake credentials, and loopback endpoints for EC2, Lambda MicroVMs, STS, S3, and IAM).
   - Repeat the MicroVM recipe tests with `go test -mod=vendor -tags spotsh_prebuilt_guest ./provider/aws/lambda/microvm -run '^(TestGuestSourceContext|TestBundledGuestRecipe|TestRejectInvalidArchive|TestCustomRecipe)$'` after `make microvm-archive`.
   - `go test -mod=vendor ./provider/aws/lambda/microvm/cmd/microvm-guest` (loopback only). Run the hook test as an unprivileged user with OpenSSH installed.
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).

@@ -152,3 +152,40 @@ func describeImage(ctx context.Context, client *lambdamicrovms.Client, region pr
 	}
 	return a, description, nil
 }
+
+// checkLaunchImage checks availability using only image and version metadata.
+func checkLaunchImage(ctx context.Context, client *lambdamicrovms.Client, region provider.RegionID, id spotsh.ImageID) (arn.ARN, error) {
+	a, description, err := describeImage(ctx, client, region, id)
+	if err != nil {
+		return arn.ARN{}, err
+	}
+	if description.State != types.MicrovmImageStateCreated && description.State != types.MicrovmImageStateUpdated {
+		return arn.ARN{}, fmt.Errorf("MicroVM image state %s: %w", description.State, errImageUnavailable)
+	}
+	version, err := getActiveImageVersion(ctx, client, id, aws.ToString(description.LatestActiveImageVersion))
+	if err != nil {
+		return arn.ARN{}, err
+	}
+	if version.State != types.MicrovmImageVersionStateSuccessful || version.Status != types.MicrovmImageVersionStatusActive {
+		return arn.ARN{}, fmt.Errorf("MicroVM image version %q has state %q and status %q: %w",
+			aws.ToString(version.ImageVersion), version.State, version.Status, errImageUnavailable)
+	}
+	return a, nil
+}
+
+func getActiveImageVersion(ctx context.Context, client *lambdamicrovms.Client, id spotsh.ImageID, activeVersion string) (*lambdamicrovms.GetMicrovmImageVersionOutput, error) {
+	if activeVersion == "" {
+		return nil, errNoActiveImageVersion
+	}
+	version, err := client.GetMicrovmImageVersion(ctx, &lambdamicrovms.GetMicrovmImageVersionInput{
+		ImageIdentifier: aws.String(string(id)),
+		ImageVersion:    aws.String(activeVersion),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("look up MicroVM image version %q: %w", activeVersion, err)
+	}
+	if aws.ToString(version.ImageArn) != string(id) || aws.ToString(version.ImageVersion) != activeVersion {
+		return nil, errMismatchedImageVersion
+	}
+	return version, nil
+}

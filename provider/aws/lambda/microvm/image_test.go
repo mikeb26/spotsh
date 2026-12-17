@@ -5,6 +5,7 @@
 package microvm
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/lambdamicrovms"
 	"github.com/mikeb26/spotsh"
 )
 
@@ -183,6 +185,54 @@ func TestMicroVMImageLookupOffline(t *testing.T) {
 			}
 			if _, err := os.Stat(os.Getenv("XDG_CONFIG_HOME")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("lookup wrote settings: %v", err)
+			}
+		})
+	}
+}
+
+func TestMicroVMImageLaunchabilityOffline(t *testing.T) {
+	type scenario struct {
+		name, imageState, version, state, status string
+		want                                     error
+	}
+	for _, tt := range []scenario{
+		{name: "updating image", imageState: "UPDATING", version: "7", state: "SUCCESSFUL", status: "ACTIVE", want: errImageUnavailable},
+		{name: "active", version: "7", state: "SUCCESSFUL", status: "ACTIVE"},
+		{name: "no active version", want: errNoActiveImageVersion},
+		{name: "inactive", version: "7", state: "SUCCESSFUL", status: "INACTIVE", want: errImageUnavailable},
+		{name: "unavailable", version: "7", state: "IN_PROGRESS", status: "ACTIVE", want: errImageUnavailable},
+		{name: "version mismatch", version: "8", state: "SUCCESSFUL", status: "ACTIVE", want: errMismatchedImageVersion},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var versions atomic.Int32
+			localLambda(t, func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				path := testImagesPath + "/" + testSharedImage
+				switch {
+				case req.Method == http.MethodGet && req.URL.Path == path:
+					active := "7"
+					if tt.version == "" {
+						active = ""
+					}
+					fmt.Fprintf(w, `{"imageArn":%q,"state":%q,"latestActiveImageVersion":%q}`, testSharedImage, cmp.Or(tt.imageState, "CREATED"), active)
+				case req.Method == http.MethodGet && req.URL.Path == path+"/versions/7":
+					versions.Add(1)
+					fmt.Fprintf(w, `{"imageArn":%q,"imageVersion":%q,"state":%q,"status":%q}`, testSharedImage, tt.version, tt.state, tt.status)
+				default:
+					t.Errorf("unexpected launch check request %s %s", req.Method, req.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			cfg, err := regionalConfig(t.Context(), testRegion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			image, err := checkLaunchImage(t.Context(), lambdamicrovms.NewFromConfig(cfg), testRegion, testSharedImage)
+			if !errors.Is(err, tt.want) || (tt.want == nil && image.String() != testSharedImage) {
+				t.Errorf("checkLaunchImage = %v, %v, want error %v", image, err, tt.want)
+			}
+			if got := versions.Load(); (got == 1) != (tt.version != "" && tt.imageState != "UPDATING") {
+				t.Errorf("unexpected version request count %d", got)
 			}
 		})
 	}

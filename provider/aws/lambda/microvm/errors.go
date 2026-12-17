@@ -20,4 +20,7 @@ var (
 	errInvalidListedImage     = errors.New("Lambda returned an invalid account image ARN")
 	errRepeatedImageToken     = errors.New("Lambda repeated an image pagination token")
 	errMismatchedImageARN     = errors.New("Lambda returned a different MicroVM image")
+	errNoActiveImageVersion   = errors.New("MicroVM image has no active version")
+	errMismatchedImageVersion = errors.New("Lambda returned a different MicroVM image or version")
+	errImageUnavailable       = errors.New("MicroVM image is unavailable for launch")
 )

@@ -146,7 +146,7 @@ func (c *cli) chooseConfigBackend(input *bufio.Reader, current provider.Provider
 
 func (c *cli) chooseConfigValue(input *bufio.Reader, label string, choices []string, current string) (int, error) {
 	for {
-		answer, err := c.promptConfig(input, "%s [%s] (Enter to keep, or choose a number or name): ", label, current)
+		answer, err := config.Prompt(c.ctx, input, c.out, "%s [%s] (Enter to keep, or choose a number or name): ", label, current)
 		if err != nil {
 			return 0, err
 		}
@@ -162,7 +162,7 @@ func (c *cli) chooseConfigValue(input *bufio.Reader, label string, choices []str
 
 func (c *cli) offerConfigEditor(input *bufio.Reader, id provider.ProviderID) (string, error) {
 	for {
-		answer, err := c.promptConfig(input, "Configure %s? [y/N, q to finish]: ", id)
+		answer, err := config.Prompt(c.ctx, input, c.out, "Configure %s? [y/N, q to finish]: ", id)
 		if err != nil {
 			return "", err
 		}
@@ -176,21 +176,4 @@ func (c *cli) offerConfigEditor(input *bufio.Reader, id provider.ProviderID) (st
 		}
 		fmt.Fprintln(c.out, "Enter yes, no, or q to finish.")
 	}
-}
-
-func (c *cli) promptConfig(input *bufio.Reader, format string, args ...any) (string, error) {
-	if err := c.ctx.Err(); err != nil {
-		return "", err
-	}
-	if _, err := fmt.Fprintf(c.out, format, args...); err != nil {
-		return "", err
-	}
-	line, err := input.ReadString('\n')
-	if contextErr := c.ctx.Err(); contextErr != nil {
-		return "", contextErr
-	}
-	if err == io.EOF && len(line) > 0 {
-		err = nil
-	}
-	return strings.TrimSpace(line), err
 }

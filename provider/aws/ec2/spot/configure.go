@@ -167,20 +167,7 @@ type settingsEditor struct {
 }
 
 func (e settingsEditor) prompt(format string, args ...any) (string, error) {
-	if err := e.ctx.Err(); err != nil {
-		return "", err
-	}
-	if _, err := fmt.Fprintf(e.out, format, args...); err != nil {
-		return "", err
-	}
-	line, err := e.in.ReadString('\n')
-	if contextErr := e.ctx.Err(); contextErr != nil {
-		return "", contextErr
-	}
-	if err == io.EOF && len(line) > 0 {
-		err = nil
-	}
-	return strings.TrimSpace(line), err
+	return spotconfig.Prompt(e.ctx, e.in, e.out, format, args...)
 }
 
 func (e settingsEditor) confirmChange(label, current string) (bool, error) {

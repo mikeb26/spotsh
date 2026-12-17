@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
+	spotbackend "github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/ec2/spot"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -92,7 +93,7 @@ func TestConfigVisitsEditorsOffline(t *testing.T) {
 			var calls []provider.ProviderID
 			first := &configTestProvider{id: "test/first", calls: &calls}
 			second := &configTestProvider{id: "test/second", calls: &calls}
-			c.backends = append(registeredBackends(), backend.Backend{Provider: first}, backend.Backend{Provider: second})
+			c.backends = []backend.Backend{spotbackend.New(), {Provider: first}, {Provider: second}}
 			c.in = strings.NewReader(test.input)
 			if err := c.run([]string{"--region", "edit-region", "config"}); err != nil {
 				t.Fatalf("config: %v\n%s", err, out)

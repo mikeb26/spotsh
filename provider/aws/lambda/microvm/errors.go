@@ -11,4 +11,7 @@ var (
 	errAllRegions             = errors.New("expected a single Lambda MicroVM region, got \"all\"")
 	errMissingImageDockerfile = errors.New("image archive must contain a Dockerfile at its root")
 	errInvalidImageDockerfile = errors.New("image archive Dockerfile must be a single regular file")
+	errInvalidCallerIdentity  = errors.New("STS returned an invalid caller identity")
+	errInvalidBucket          = errors.New("enter an S3 bucket name")
+	errInvalidBuildRole       = errors.New("enter an IAM build role ARN in the selected account")
 )

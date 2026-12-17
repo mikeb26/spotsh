@@ -10,7 +10,9 @@ import (
 )
 
 type settings struct {
-	DefaultRegion provider.RegionID `json:",omitempty"`
+	DefaultRegion provider.RegionID                               `json:",omitempty"`
+	Images        map[provider.RegionID]string                    `json:",omitempty"`
+	Builds        map[string]map[provider.RegionID]buildResources `json:",omitempty"`
 }
 
 func (p *Provider) settingsFile() (config.File[settings], error) {

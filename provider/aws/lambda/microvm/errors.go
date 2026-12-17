@@ -34,4 +34,5 @@ var (
 	errLaunchArgsType         = errors.New("MicroVM launch requires *microvm.LaunchArgs")
 	errListArgsType           = errors.New("MicroVM inventory accepts no provider-specific list arguments")
 	errPriceArgsType          = errors.New("MicroVM pricing accepts no provider-specific price arguments")
+	errInvalidSSHIdentity     = errors.New("SSH identity is not a regular file")
 )

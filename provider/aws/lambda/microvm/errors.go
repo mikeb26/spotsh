@@ -16,4 +16,8 @@ var (
 	errInvalidBuildRole       = errors.New("enter an IAM build role ARN in the selected account")
 	errMissingBucketRegion    = errors.New("S3 did not return the artifact bucket region")
 	errUnmanagedBuildRole     = errors.New("the reserved build role name is in use by an unmanaged role")
+	errInvalidImageARN        = errors.New("specify an SSH-ready MicroVM image ARN")
+	errInvalidListedImage     = errors.New("Lambda returned an invalid account image ARN")
+	errRepeatedImageToken     = errors.New("Lambda repeated an image pagination token")
+	errMismatchedImageARN     = errors.New("Lambda returned a different MicroVM image")
 )

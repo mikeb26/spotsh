@@ -18,6 +18,7 @@ import (
 	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	spotbackend "github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/ec2/spot"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/lambda/microvm"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/ec2/spot"
@@ -118,8 +119,9 @@ func TestBackendSelectionOffline(t *testing.T) {
 
 func TestSharedCommandHelpOffline(t *testing.T) {
 	c, fake, out, errOut := newDispatchFixture(t)
-	// Reading either provider's settings during help would fail.
-	for _, id := range []provider.ProviderID{spot.ID, fixtureBackendID} {
+	c.backends = append(registeredBackends(errOut), c.backends[1])
+	// Reading a provider's settings during help would fail.
+	for _, id := range []provider.ProviderID{spot.ID, microvm.ID, fixtureBackendID} {
 		path, err := config.ProviderPath(id)
 		if err != nil {
 			t.Fatal(err)
@@ -133,12 +135,14 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 	}
 
 	var commandLists []string
-	for _, tt := range []struct {
-		id         provider.ProviderID
-		flag, omit string
-	}{
-		{spot.ID, "-ami ", "-fixture-flavor "},
-		{fixtureBackendID, "-fixture-flavor ", "-ami "},
+	type backendHelp struct {
+		id   provider.ProviderID
+		flag string
+	}
+	for _, tt := range []backendHelp{
+		{spot.ID, "-ami"},
+		{microvm.ID, "-image-archive"},
+		{fixtureBackendID, "-fixture-flavor"},
 	} {
 		prefix := []string{"--backend", string(tt.id)}
 		out.Reset()
@@ -151,9 +155,7 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 		}
 		list, _, _ = strings.Cut(list, "\n\n")
 		commandLists = append(commandLists, list)
-		if !strings.Contains(out.String(), tt.flag) || strings.Contains(out.String(), tt.omit) {
-			t.Fatalf("wrong launch flags for %s:\n%s", tt.id, out)
-		}
+		checkLaunchHelp(t, out.String(), tt.flag)
 
 		checkInventoryHelp(t, out.String(), tt.id == spot.ID)
 		checkPriceHelp(t, out.String(), tt.id == spot.ID)
@@ -174,13 +176,24 @@ func TestSharedCommandHelpOffline(t *testing.T) {
 			if name == "price" {
 				checkPriceHelp(t, errOut.String(), tt.id == spot.ID)
 			}
-			if name == "launch" && (!strings.Contains(errOut.String(), tt.flag) || strings.Contains(errOut.String(), tt.omit)) {
-				t.Fatalf("wrong launch --help flags for %s:\n%s", tt.id, errOut)
+			if name == "launch" {
+				checkLaunchHelp(t, errOut.String(), tt.flag)
 			}
 		}
 	}
-	if commandLists[0] != commandLists[1] || !strings.Contains(commandLists[0], "info, ls") || len(fake.regions) != 0 {
+	if commandLists[0] != commandLists[1] || commandLists[0] != commandLists[2] ||
+		!strings.Contains(commandLists[0], "info, ls") || len(fake.regions) != 0 {
 		t.Fatalf("command lists = %q, region calls = %v", commandLists, fake.regions)
+	}
+}
+
+func checkLaunchHelp(t *testing.T, help, backendFlag string) {
+	t.Helper()
+	for _, name := range []string{"-image", "-os", "-ami", "-image-archive", "-fixture-flavor"} {
+		want := name == "-image" || name == "-os" || name == backendFlag
+		if strings.Contains(help, "\n  "+name+" ") != want {
+			t.Errorf("unexpected visibility for %s:\n%s", name, help)
+		}
 	}
 }
 

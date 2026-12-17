@@ -6,16 +6,18 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend"
 	"github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/ec2/spot"
+	"github.com/mikeb26/spotsh/cmd/spotsh/backend/aws/lambda/microvm"
 	"github.com/mikeb26/spotsh/internal/config"
 	"github.com/mikeb26/spotsh/provider"
 )
 
-func registeredBackends() []backend.Backend {
-	return []backend.Backend{spot.New()}
+func registeredBackends(errOut io.Writer) []backend.Backend {
+	return []backend.Backend{spot.New(), microvm.New(errOut)}
 }
 
 func (c *cli) selectBackend() error {

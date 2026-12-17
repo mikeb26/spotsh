@@ -5,9 +5,15 @@ The region defaults to the selected backend's saved region or its vendor default
 Use --region all with info, ls, or price. For price, choose --output table
 (the default) or --output csv.
 
-Use launch --image ID to launch from a specific image, or --os to choose
-an operating system for the default image. Use launch -h to see effective
-local defaults.
+Use launch --image ID to launch from a specific image. For EC2 Spot, use
+launch --os to choose the operating system for its default image. Use
+launch -h to see effective local defaults.
+
+Select aws/lambda/microvm for Lambda MicroVMs. Use launch --image with an
+image ARN or launch --image-archive with a guest ZIP archive. The image
+determines the guest OS. The built-in recipe uses Amazon Linux 2023.
+Install microvm-ssh-proxy alongside spotsh or on PATH for SSH and SCP.
+Lambda MicroVMs do not support price, vpn start or live image capture.
 
 Use config to edit the default backend and operating system, then open
 any registered backend editor. Use --region before config to hint which
@@ -42,9 +48,8 @@ Use image --name NAME to capture an existing shell. Use --desc TEXT for
 an optional description and --instance-id ID for an exact lookup.
 
 OPERATING_SYSTEM:
-  When launching an instance the operating system to launch with can
-  be specified with the --os flag. The current list of supported
-  operating systems is below:
+  Use --os to choose the default EC2 Spot image. The supported
+  operating systems are listed below.
 
     amzn2023    - Amazon Linux 2023 (standard)
     amzn2023min - Amazon Linux 2023 (minimal)

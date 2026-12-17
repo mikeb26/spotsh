@@ -150,7 +150,7 @@ func (c *cli) versionMain(args []string) error {
 func main() {
 	c := cli{
 		ctx:          context.Background(),
-		backends:     registeredBackends(),
+		backends:     registeredBackends(os.Stderr),
 		in:           os.Stdin,
 		out:          os.Stdout,
 		errOut:       os.Stderr,

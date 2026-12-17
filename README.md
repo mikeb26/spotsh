@@ -5,12 +5,11 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/mikeb26/spotsh.svg)](https://pkg.go.dev/github.com/mikeb26/spotsh)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
-**Launch a cheap, disposable AWS EC2 Spot shell box and SSH into it with one command.**
+**Launch a disposable AWS shell and SSH into it with one command.**
 
 `spotsh` is a small Go CLI for people who want temporary Linux compute without
-clicking through the AWS console. It launches an EC2 Spot instance, manages the
-SSH key and instance metadata it needs, opens SSH ingress in security
-groups when necessary, and connects you to the instance from your terminal.
+clicking through the AWS console. It launches and connects to EC2 Spot instances
+or Lambda MicroVMs. EC2 Spot is the default backend.
 
 Use it when you want to:
 
@@ -39,6 +38,11 @@ When you are done:
 spotsh terminate
 ```
 
+The commands above assume the default backend is EC2 Spot. To select a backend
+for one invocation, put `--backend` before the command. To save a default
+offline, run `spotsh config --default-backend aws/ec2/spot` or use
+`aws/lambda/microvm` as the backend ID.
+
 Check current Spot prices and placement scores:
 
 ```bash
@@ -59,7 +63,7 @@ spotsh scp -- ./artifact.tar.gz {s}:/tmp/artifact.tar.gz
 spotsh scp -- -rp {s}:/tmp/results ./results
 ```
 
-## Why `spotsh`?
+## EC2 Spot features
 
 `spotsh` automates the boring parts of disposable EC2 shells:
 
@@ -91,14 +95,20 @@ spotsh terminate
 If you create an AMI with `spotsh image`, remember that AMIs and snapshots can
 continue to incur storage cost until deleted.
 
+Lambda MicroVMs and their build resources also incur AWS charges. Terminating
+a MicroVM leaves the reusable image and its snapshots, the S3 artifact bucket
+and uploaded ZIPs, the IAM build role, and build logs in your account. Review
+these resources separately when cleaning up.
+
 ## Installation
 
-### Download the latest Linux release binary
+### Download the latest Linux AMD64 release
 
 ```bash
 mkdir -p "$HOME/bin"
-curl -L https://github.com/mikeb26/spotsh/releases/latest/download/spotsh -o "$HOME/bin/spotsh"
-chmod 755 "$HOME/bin/spotsh"
+curl -fL https://github.com/mikeb26/spotsh/releases/latest/download/spotsh -o "$HOME/bin/spotsh"
+curl -fL https://github.com/mikeb26/spotsh/releases/latest/download/microvm-ssh-proxy -o "$HOME/bin/microvm-ssh-proxy"
+chmod 755 "$HOME/bin/spotsh" "$HOME/bin/microvm-ssh-proxy"
 # Add $HOME/bin to your PATH if it is not already there.
 ```
 
@@ -106,7 +116,15 @@ chmod 755 "$HOME/bin/spotsh"
 
 ```bash
 go install github.com/mikeb26/spotsh/cmd/spotsh@latest
+go install github.com/mikeb26/spotsh/provider/aws/lambda/microvm/cmd/microvm-ssh-proxy@latest
 ```
+
+Both executables go into `GOBIN`, or `GOPATH/bin` when `GOBIN` is unset.
+For MicroVM SSH and SCP, keep the helper beside `spotsh` or on `PATH`.
+Use the same release tag for both executables. For GitHub downloads,
+`spotsh upgrade` updates only `spotsh`. Download the helper from the
+matching release and replace the installed copy. For a Go installation, rerun
+both install commands with the same version.
 
 ### Install with Brew
 
@@ -122,12 +140,18 @@ cd spotsh
 make
 ```
 
+The build produces `spotsh` and `microvm-ssh-proxy` in the repository root.
+It uses `zip` and Go 1.26.10 for the embedded guest archive. Plain Go builds
+and `go install` use the embedded source recipe. See the
+[guest image guide](provider/aws/lambda/microvm/image/README.md).
+
 ## Requirements
 
 - AWS credentials available through the standard AWS SDK mechanisms
   (`~/.aws/config`, environment variables, SSO, IAM role, etc.).
 - An AWS region configured, or pass `--region <aws_region>`.
 - Local `ssh` and `scp` binaries.
+- For Lambda MicroVM SSH and SCP, install `microvm-ssh-proxy`.
 - For `spotsh vpn`: local WireGuard tools and an Amazon Linux 2023 spot shell.
 
 Run the interactive configuration helper to set defaults:
@@ -140,7 +164,87 @@ Preferences and WireGuard client keys live in the user's `spotsh` config
 directory. On Linux this is `$XDG_CONFIG_HOME/spotsh/` or, by default,
 `~/.config/spotsh/`. On macOS it is `~/Library/Application Support/spotsh/`.
 
+| Path in the config directory | Contents |
+| --- | --- |
+| `config.json` | Default backend and OS |
+| `providers/aws/ec2/spot.json` | Spot settings, including the default region and regional key pair and security group choices |
+| `providers/aws/lambda/microvm.json` | MicroVM default region, regional image ARNs, and build resource choices scoped by AWS partition, account, and region |
+| `microvms/REGION/ID/identity` | Private Ed25519 SSH key for a locally recorded MicroVM |
+
+If a new settings file is missing, the global and Spot settings independently
+fall back to `prefs.json`. The first successful save for each scope writes
+its new file. The global save carries the legacy `Os` value into `DefaultOS`
+unless you edit it, and the Spot save carries forward regional settings.
+
+## Lambda MicroVM shells
+
+Use a region where your account can access Lambda MicroVMs. This Bash example
+uses the same backend and region for each command.
+
+```bash
+vm=(spotsh --backend aws/lambda/microvm --region us-east-1)
+"${vm[@]}"
+"${vm[@]}" ssh -- uname -a
+"${vm[@]}" scp -- ./artifact.tar.gz '{s}:/tmp/'
+"${vm[@]}" info
+"${vm[@]}" terminate
+```
+
+Bare invocation connects to the sole pending, running, suspending, or
+suspended shell. It launches if none qualifies. Use `launch` to create an
+additional shell and `--instance-id ID` after `ssh`, `scp`, or `terminate`
+to select a specific shell.
+
+When a launch needs the built-in Amazon Linux 2023 image, `spotsh` looks up the
+recipe in the current AWS account and region. On first use it provisions the
+managed S3 bucket and IAM role if needed, uploads the archive, and waits for
+Lambda to build the image. The build can take several minutes and progress goes
+to stderr. Later launches reuse the matching ready image. [AWS permissions](provider/aws/lambda/microvm/image/README.md#aws-permissions)
+
+Use `launch --image "$IMAGE_ARN"` with a compatible image in the target region
+or save an image ARN in the MicroVM editor. To build a custom guest and launch
+it, use `launch --image-archive ./my-guest.zip`. An explicit image or archive
+takes precedence over the saved image. The selected image determines the OS.
+See [how image reuse works](provider/aws/lambda/microvm/image/README.md#image-reuse-and-updates).
+
+Run `spotsh --region us-east-1 config` and open the MicroVM editor to change
+the regional image, artifact bucket, or build role. The region hint selects
+the settings to edit independently of the default region. Press Enter to keep
+a choice or enter `-` to restore its managed default. You can supply an
+existing bucket in the target region and an existing Lambda build role in
+your AWS account. The editor saves these choices locally. Provisioning
+happens when a recipe needs a build.
+
+OpenSSH connects through the helper over Lambda's authenticated TLS WebSocket
+endpoint. The built-in image defaults to `ec2-user`. Lambda MicroVMs block
+privilege escalation through `sudo`. For a root shell, run
+`"${vm[@]}" ssh --user root` from your local machine. Both accounts use the
+same locally saved per-VM key.
+
+The launch configures Lambda to suspend the VM after 15 idle minutes and
+allows resume for the next 30 minutes. Reconnecting to a suspended VM reuses
+its key and resumes the shell.
+
+Instance inventory checks locally recorded VM IDs in the current AWS account.
+The CLI removes the local record and key when Lambda accepts termination or
+confirms it is underway. Use
+`spotsh --backend aws/lambda/microvm --region all info --instances=false --images`
+to list account-owned images in supported regions, with launch disk capacity
+and estimated storage for retained snapshots where available.
+
+Lambda MicroVMs support launch, SSH, SCP, inventory, and termination.
+`price`, `vpn start`, and live `image` capture report an unsupported operation.
+The MicroVM backend uses HTTP ingress for SSH and SCP and has no UDP
+preparation for WireGuard.
+
 ## Common workflows
+
+The examples below assume EC2 Spot is selected. Both backends accept
+`launch --image`. EC2 Spot accepts an AMI ID and adds `--ami` as an alias,
+plus `--ami-name`, `--user`, `--types`, `--azs`, `--spotprice`, `--key`,
+`--sgid`, `--role`, and `--initcmd`. Use `--os` to choose the default
+EC2 image. EC2 Spot also adds the `info --keys` and `--vpcs` sections and
+the `price --types`, `--all-azs`, and `--sort-vcpu` options.
 
 ### Launch or connect
 
@@ -224,8 +328,8 @@ spotsh --region all price --types c7i.large,c7a.large,c8i.large,c8a.large --all-
 
 ### Copy files
 
-`spotsh scp` passes arguments directly to `scp`, except that `{s}` is replaced
-with the selected spot shell's `user@public-ip`.
+`spotsh scp` passes arguments to `scp` and replaces `{s}` with the prepared
+SSH address for the selected shell.
 
 ```bash
 spotsh scp -- ./local-file {s}:/tmp/local-file
@@ -304,22 +408,24 @@ make vendor
 make build
 ```
 
-Safe local validation that does not call AWS APIs:
+Run the offline suite with OpenSSH installed. It covers the CLI, shared
+packages, MicroVM guest and proxy, and both recipe modes.
 
 ```bash
-go test . ./cmd/spotsh/...
+make test-offline
 ```
 
-The broader test targets include AWS integration tests under `./provider/aws/ec2`.
+`make test` and `go test -p 1 ./...` include AWS integration tests under
+`./provider/aws/ec2`.
 They may query or modify real AWS resources, including EC2 key pairs, VPC/security group
 rules, SSM parameters, Spot instances, and AMIs. Do not run the full suite unless
 you have AWS credentials configured and understand the possible cost and side
 effects.
 
-## How is this different from AWS CloudShell?
+## How is EC2 Spot different from AWS CloudShell?
 
-AWS CloudShell is browser-based and AWS-managed. `spotsh` gives you a real EC2
-instance with SSH, SCP, selectable instance types, selectable Linux images,
+AWS CloudShell is browser-based and AWS-managed. The EC2 Spot backend gives
+you an EC2 instance with SSH, SCP, selectable instance types, selectable Linux images,
 optional IAM role attachment, AMI creation, and optional VPN behavior.
 
 ## How is this different from launching EC2 manually?

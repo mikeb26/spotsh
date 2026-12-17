@@ -11,6 +11,56 @@ terminate disposable instances when finished:
 spotsh terminate
 ```
 
+The EC2 examples assume `aws/ec2/spot` is selected. Put
+`--backend aws/ec2/spot` before the command to select it explicitly.
+`launch`, `ssh`, `scp`, `info` (also `ls`), and `terminate` are shared.
+Spot's EC2 launch flags, key pair and VPC reports, pricing options, WireGuard
+setup, and live AMI capture apply to its EC2 shells.
+
+## Launch or reconnect to a Lambda MicroVM
+
+Install `spotsh` and `microvm-ssh-proxy` from the same release or module version.
+Keep the helper beside `spotsh` or on `PATH`. After a GitHub
+`spotsh upgrade`, refresh the helper from the matching release.
+[Installation instructions](README.md#installation)
+
+Choose a MicroVM-enabled region and keep the backend and region consistent
+through launch, connection, inventory, and cleanup. This example uses Bash.
+
+```bash
+vm=(spotsh --backend aws/lambda/microvm --region us-east-1)
+"${vm[@]}"
+"${vm[@]}" ssh -- uname -a
+"${vm[@]}" scp -- ./artifact.tar.gz '{s}:/tmp/'
+"${vm[@]}" info
+```
+
+The bare command reuses the sole pending, running, suspending, or suspended
+shell, or launches a new one if none qualifies. First use can build the
+Amazon Linux 2023 image and provision the build bucket and role. Watch stderr
+for build progress. Reconnecting can resume a VM during its 30-minute
+suspension window after 15 idle minutes. If several shells qualify, use the
+ID from `info` with `ssh --instance-id ID`. The built-in image logs in as
+`ec2-user` by default. Use `ssh --user root` for a root shell.
+
+To start another shell, use `"${vm[@]}" launch`. Add `--image "$IMAGE_ARN"`
+to use a compatible existing image or `--image-archive ./my-guest.zip` to
+build and use a custom recipe. Use the MicroVM editor under `spotsh config`
+to save a regional image ARN or choose an existing build bucket and role.
+The image determines the OS. [Guest build and permission details](provider/aws/lambda/microvm/image/README.md)
+
+Set `INSTANCE_ID` to the ID from `info` that you intend to terminate.
+
+```bash
+"${vm[@]}" terminate --instance-id "${INSTANCE_ID:?set INSTANCE_ID from info}"
+"${vm[@]}" info --instances=false --images
+```
+
+Termination removes the local VM record and SSH key. Images, snapshots,
+S3 artifacts, build buckets, roles, and build logs persist.
+The MicroVM backend reports unsupported
+operations for `price`, `vpn start` (UDP), and live `image` capture.
+
 ## Skill: Launch or connect to a disposable cloud shell
 
 Use `spotsh` when you need a clean temporary Linux machine in AWS with SSH
@@ -271,6 +321,10 @@ spotsh config
 On Linux, preferences are stored under `$XDG_CONFIG_HOME/spotsh/` or, by
 default, `~/.config/spotsh/`. On macOS they are under
 `~/Library/Application Support/spotsh/`.
+
+Use `spotsh config --default-backend aws/lambda/microvm` to save the default
+backend offline. Global preferences and each provider's settings have separate
+files. [Config paths and legacy migration](README.md#requirements)
 
 ## Skill: Clean up disposable resources
 

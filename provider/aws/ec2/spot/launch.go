@@ -48,8 +48,6 @@ func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts sp
 		return nil, err
 	}
 	launchArgs := saved.launchDefaults(region)
-	launchArgs.Os = opts.OS
-	launchArgs.AmiId = string(opts.ImageID)
 	if overrides != nil {
 		launchArgs.AmiName = overrides.AmiName
 		launchArgs.KeyPair = cmp.Or(overrides.KeyPair, launchArgs.KeyPair)
@@ -70,7 +68,7 @@ func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts sp
 		return nil, err
 	}
 	client := ec2.NewFromConfig(cfg)
-	result, err := launchEC2Instance(ctx, cfg, client, &launchArgs)
+	result, err := launchEC2Instance(ctx, cfg, client, opts, &launchArgs)
 	if err != nil {
 		return nil, fmt.Errorf("launch EC2 Spot instance in %s: %w", region, err)
 	}
@@ -83,10 +81,11 @@ func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts sp
 }
 
 // prepareLaunchImage resolves the root device and login independently of image inventory.
-func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client, args *LaunchEc2SpotArgs, result *LaunchEc2SpotResult) (string, error) {
-	imageID, user := args.AmiId, args.User
+func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client,
+	opts spotsh.InstanceLaunchOptions, args *LaunchArgs, result *launchResult) (string, error) {
+	imageID, user := string(opts.ImageID), args.User
 	explicitImage := imageID != "" || args.AmiName != ""
-	os := args.Os
+	os := opts.OS
 	if args.AmiName != "" {
 		var err error
 		imageID, err = providerec2.AmiIDFromName(ctx, client, args.AmiName)
@@ -95,7 +94,7 @@ func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client,
 		}
 	} else if imageID == "" {
 		if os == spotsh.OsNone {
-			os = providerec2.DefaultOperatingSystem
+			os = spotsh.DefaultOperatingSystem
 		}
 		var err error
 		imageID, user, err = providerec2.GetLatestAmi(ctx, cfg, os)

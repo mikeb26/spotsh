@@ -18,8 +18,6 @@ import (
 	"github.com/mikeb26/spotsh"
 )
 
-const DefaultOperatingSystem = spotsh.DefaultOperatingSystem
-
 var _ spotsh.Image = (*Image)(nil)
 
 // Image is an observed AMI and the regional EC2 client used to manage it.

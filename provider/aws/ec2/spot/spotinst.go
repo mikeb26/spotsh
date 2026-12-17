@@ -355,31 +355,11 @@ func getVCPUCount(iType types.InstanceType) int {
 	return count
 }
 
-type LaunchEc2SpotArgs struct {
-	Os               spotsh.OperatingSystem // optional; defaults to AmazonLinux2023
-	AmiId            string                 // optional; overrides Os; defaults to latest ami for specified Os
-	AmiName          string                 // optional; default is ignored in lieu of AmiId
-	KeyPair          string                 // optional; defaults to spotinst keypair
-	SecurityGroupId  string                 // optional; defaults to default VPC's default SG
-	AttachRoleName   string                 // optional; defaults to no attached role
-	InitCmd          string                 // optional; defaults to empty
-	InstanceTypes    []types.InstanceType   // optional; defaults to DefaultInstanceTypes
-	AzNames          []string               // optional; defaults to all AZs in the security group's VPC
-	MaxSpotPrice     string                 // optional; defaults to "0.08" (USD$/hour)
-	User             string                 // optional; defaults to Os's default user
-	RootVolSizeInGiB int32                  // optional; defaults to 64GiB
-}
-
-type LaunchEc2SpotResult struct {
-	PublicIp     string
+type launchResult struct {
 	InstanceId   string
 	User         string
-	LocalKeyFile string
 	InstanceType types.InstanceType
 	ImageId      string
-	CurrentPrice float64
-	AzName       string
-	DnsName      string
 	Os           spotsh.OperatingSystem
 	SgId         string
 }
@@ -401,25 +381,25 @@ func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Cli
 }
 
 func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Client,
-	launchArgs *LaunchEc2SpotArgs) (LaunchEc2SpotResult, error) {
+	opts spotsh.InstanceLaunchOptions, launchArgs *LaunchArgs) (launchResult, error) {
 
-	var launchResult LaunchEc2SpotResult
-	rootDevice, err := prepareLaunchImage(ctx, awsCfg, client, launchArgs, &launchResult)
+	var result launchResult
+	rootDevice, err := prepareLaunchImage(ctx, awsCfg, client, opts, launchArgs, &result)
 	if err != nil {
-		return launchResult, err
+		return result, err
 	}
-	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, rootDevice, &launchResult)
+	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, rootDevice, &result)
 	if err != nil {
-		return launchResult, fmt.Errorf("failed to create launch template: %w", err)
+		return result, fmt.Errorf("failed to create launch template: %w", err)
 	}
 
-	err = runInstance(ctx, awsCfg, client, templateID, launchArgs, &launchResult)
-	return launchResult, err
+	err = runInstance(ctx, awsCfg, client, templateID, launchArgs, &result)
+	return result, err
 }
 
 func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, rootVolName string,
-	launchResult *LaunchEc2SpotResult) (string, error) {
+	ec2Client *ec2.Client, launchArgs *LaunchArgs, rootVolName string,
+	result *launchResult) (string, error) {
 
 	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, launchArgs.KeyPair)
 	if err != nil {
@@ -432,7 +412,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 			return "", err
 		}
 	}
-	launchResult.SgId = sgId
+	result.SgId = sgId
 	launchTemplateName := providerec2.DefaultTagPrefix + "-lt"
 	descInput := &ec2.DescribeLaunchTemplatesInput{
 		LaunchTemplateNames: []string{launchTemplateName},
@@ -448,13 +428,9 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		}
 	}
 
-	spotPrice := launchArgs.MaxSpotPrice
-	if spotPrice == "" {
-		spotPrice = DefaultMaxSpotPrice
-	}
 	spotOpts := &types.LaunchTemplateSpotMarketOptionsRequest{
 		InstanceInterruptionBehavior: types.InstanceInterruptionBehaviorTerminate,
-		MaxPrice:                     &spotPrice,
+		MaxPrice:                     &launchArgs.MaxSpotPrice,
 		SpotInstanceType:             types.SpotInstanceTypeOneTime,
 	}
 	marketOpts := &types.LaunchTemplateInstanceMarketOptionsRequest{
@@ -462,29 +438,23 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		SpotOptions: spotOpts,
 	}
 
-	iamOpts := &types.LaunchTemplateIamInstanceProfileSpecificationRequest{}
+	var iamOpts *types.LaunchTemplateIamInstanceProfileSpecificationRequest
 	if launchArgs.AttachRoleName != "" {
-		iamOpts.Name = &launchArgs.AttachRoleName
-	} else {
-		iamOpts = nil
+		iamOpts = &types.LaunchTemplateIamInstanceProfileSpecificationRequest{Name: &launchArgs.AttachRoleName}
 	}
 
 	var initCmdEncoded *string
 	if launchArgs.InitCmd != "" {
-		initCmdEncodedActual :=
-			base64.StdEncoding.EncodeToString([]byte(launchArgs.InitCmd))
-		initCmdEncoded = &initCmdEncodedActual
-	} else {
-		initCmdEncoded = nil
+		initCmdEncoded = aws.String(base64.StdEncoding.EncodeToString([]byte(launchArgs.InitCmd)))
 	}
 	userTagKey := managedInstanceTag
-	userTagVal := launchResult.User
+	userTagVal := result.User
 	userTag := types.Tag{
 		Key:   &userTagKey,
 		Value: &userTagVal,
 	}
 	osTagKey := providerec2.DefaultTagPrefix + "." + providerec2.OsTagSuffix
-	osTagVal := launchResult.Os.String()
+	osTagVal := result.Os.String()
 	osTag := types.Tag{
 		Key:   &osTagKey,
 		Value: &osTagVal,
@@ -493,24 +463,17 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		ResourceType: types.ResourceTypeInstance,
 		Tags:         []types.Tag{userTag, osTag},
 	}
-	rootVolSize := launchArgs.RootVolSizeInGiB
-	if rootVolSize == 0 {
-		rootVolSize = DefaultRootVolSizeInGiB
-	}
 	rootBlockMap := types.LaunchTemplateBlockDeviceMappingRequest{
 		DeviceName: &rootVolName,
 		Ebs: &types.LaunchTemplateEbsBlockDeviceRequest{
-			VolumeSize: &rootVolSize,
+			VolumeSize: &launchArgs.RootVolSizeInGiB,
 		},
-	}
-	if len(launchArgs.InstanceTypes) == 0 {
-		launchArgs.InstanceTypes = DefaultInstanceTypes
 	}
 	createInput := &ec2.CreateLaunchTemplateInput{
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
 			BlockDeviceMappings:               []types.LaunchTemplateBlockDeviceMappingRequest{rootBlockMap},
 			IamInstanceProfile:                iamOpts,
-			ImageId:                           aws.String(launchResult.ImageId),
+			ImageId:                           aws.String(result.ImageId),
 			InstanceInitiatedShutdownBehavior: types.ShutdownBehaviorTerminate,
 			InstanceMarketOptions:             marketOpts,
 			KeyName:                           aws.String(keyName),
@@ -543,15 +506,11 @@ func getLaunchTemplateConfigs(templateId string,
 }
 
 func runInstance(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, templateId string, launchArgs *LaunchEc2SpotArgs,
-	launchResult *LaunchEc2SpotResult) error {
+	ec2Client *ec2.Client, templateId string, launchArgs *LaunchArgs,
+	result *launchResult) error {
 
-	spotPrice := launchArgs.MaxSpotPrice
-	if spotPrice == "" {
-		spotPrice = DefaultMaxSpotPrice
-	}
 	overrides, err := getFleetLaunchTemplateOverrides(ctx, awsCfg,
-		launchArgs, launchResult.SgId)
+		launchArgs, result.SgId)
 	if err != nil {
 		return err
 	}
@@ -565,7 +524,7 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 		},
 		SpotOptions: &types.SpotOptionsRequest{
 			AllocationStrategy:     types.SpotAllocationStrategyCapacityOptimized,
-			MaxTotalPrice:          aws.String(spotPrice),
+			MaxTotalPrice:          &launchArgs.MaxSpotPrice,
 			MinTargetCapacity:      aws.Int32(1),
 			SingleAvailabilityZone: aws.Bool(true),
 			SingleInstanceType:     aws.Bool(false),
@@ -579,13 +538,13 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 
 	if len(runOutput.Instances) != 1 {
 		deleteFleet(ctx, ec2Client, runOutput.FleetId)
-		return newCreateFleetFailureError(runOutput, spotPrice,
+		return newCreateFleetFailureError(runOutput, launchArgs.MaxSpotPrice,
 			fmt.Sprintf("EC2 Fleet launched %d instance groups; expected 1",
 				len(runOutput.Instances)))
 	}
 	if len(runOutput.Instances[0].InstanceIds) != 1 {
 		deleteFleet(ctx, ec2Client, runOutput.FleetId)
-		return newCreateFleetFailureError(runOutput, spotPrice,
+		return newCreateFleetFailureError(runOutput, launchArgs.MaxSpotPrice,
 			fmt.Sprintf("EC2 Fleet launched %d instances for %s; expected 1",
 				len(runOutput.Instances[0].InstanceIds),
 				runOutput.Instances[0].InstanceType))
@@ -594,10 +553,10 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 	instanceID := runOutput.Instances[0].InstanceIds[0]
 	if instanceID == "" {
 		deleteFleet(ctx, ec2Client, runOutput.FleetId)
-		return newCreateFleetFailureError(runOutput, spotPrice, "EC2 Fleet returned an empty instance ID")
+		return newCreateFleetFailureError(runOutput, launchArgs.MaxSpotPrice, "EC2 Fleet returned an empty instance ID")
 	}
-	launchResult.InstanceId = instanceID
-	launchResult.InstanceType = runOutput.Instances[0].InstanceType
+	result.InstanceId = instanceID
+	result.InstanceType = runOutput.Instances[0].InstanceType
 
 	return nil
 }
@@ -610,7 +569,7 @@ type fleetLaunchCandidate struct {
 }
 
 func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
-	launchArgs *LaunchEc2SpotArgs,
+	launchArgs *LaunchArgs,
 	sgId string) ([]types.FleetLaunchTemplateOverridesRequest, error) {
 
 	spotPriceResult, err := lookupLaunchPrices(ctx, awsCfg, launchArgs.InstanceTypes)

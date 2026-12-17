@@ -49,15 +49,15 @@ func (p *Provider) loadSettings() (settings, error) {
 
 // LocalLaunchDefaults returns the effective Spot settings for a region
 // without contacting AWS. The global OS preference is read separately.
-func LocalLaunchDefaults(region provider.RegionID) (LaunchEc2SpotArgs, error) {
+func LocalLaunchDefaults(region provider.RegionID) (LaunchArgs, error) {
 	saved, err := New().loadSettings()
 	if err != nil {
-		return LaunchEc2SpotArgs{}, err
+		return LaunchArgs{}, err
 	}
 	return saved.launchDefaults(region), nil
 }
 
-func (s settings) launchDefaults(region provider.RegionID) LaunchEc2SpotArgs {
+func (s settings) launchDefaults(region provider.RegionID) LaunchArgs {
 	instanceTypes := s.InstanceTypes
 	if len(instanceTypes) == 0 {
 		instanceTypes = DefaultInstanceTypes
@@ -71,7 +71,7 @@ func (s settings) launchDefaults(region provider.RegionID) LaunchEc2SpotArgs {
 		rootVolumeSize = DefaultRootVolSizeInGiB
 	}
 	// EC2 launch resolves an empty key pair or security group in its region.
-	return LaunchEc2SpotArgs{
+	return LaunchArgs{
 		InstanceTypes:    slices.Clone(instanceTypes),
 		KeyPair:          s.KeyPairs[region],
 		SecurityGroupId:  s.SecurityGroups[region],

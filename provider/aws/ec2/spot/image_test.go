@@ -85,12 +85,12 @@ func TestSpotImagesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launchArgs := &LaunchEc2SpotArgs{
+	launchArgs := &LaunchArgs{
 		AmiName: "example", KeyPair: "test-key", SecurityGroupId: "sg-example", User: "ec2-user", RootVolSizeInGiB: 64,
 	}
 	client := ec2.NewFromConfig(cfg)
-	var result LaunchEc2SpotResult
-	rootDevice, err := prepareLaunchImage(ctx, cfg, client, launchArgs, &result)
+	var result launchResult
+	rootDevice, err := prepareLaunchImage(ctx, cfg, client, spotsh.InstanceLaunchOptions{}, launchArgs, &result)
 	if err != nil {
 		t.Fatal(err)
 	}

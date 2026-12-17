@@ -95,7 +95,7 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, &LaunchEc2SpotArgs{InstanceTypes: iTypes}, "sg-test")
+	overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, &LaunchArgs{InstanceTypes: iTypes}, "sg-test")
 	if err != nil {
 		t.Fatal(err)
 	}

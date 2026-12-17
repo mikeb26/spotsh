@@ -41,7 +41,7 @@ func TestFleetPriceCancellationOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &LaunchEc2SpotArgs{InstanceTypes: []types.InstanceType{"c6a.large"}}
+	args := &LaunchArgs{InstanceTypes: []types.InstanceType{"c6a.large"}}
 	if overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, args, "sg-test"); overrides != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("launch price lookup = %v, %v, want context.Canceled", overrides, err)
 	}

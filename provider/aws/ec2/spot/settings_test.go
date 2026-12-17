@@ -30,12 +30,12 @@ func TestSpotSettingsMigration(t *testing.T) {
 	p := New()
 
 	const east, west provider.RegionID = "us-east-1", "us-west-2"
-	builtIn := LaunchEc2SpotArgs{
+	builtIn := LaunchArgs{
 		InstanceTypes:    DefaultInstanceTypes,
 		MaxSpotPrice:     DefaultMaxSpotPrice,
 		RootVolSizeInGiB: DefaultRootVolSizeInGiB,
 	}
-	check := func(defaultRegion provider.RegionID, eastWant, westWant LaunchEc2SpotArgs) {
+	check := func(defaultRegion provider.RegionID, eastWant, westWant LaunchArgs) {
 		t.Helper()
 		s, err := p.loadSettings()
 		if err != nil {
@@ -46,7 +46,7 @@ func TestSpotSettingsMigration(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			region provider.RegionID
-			want   LaunchEc2SpotArgs
+			want   LaunchArgs
 		}{{east, eastWant}, {west, westWant}} {
 			got := s.launchDefaults(tc.region)
 			if !reflect.DeepEqual(got, tc.want) {
@@ -73,7 +73,7 @@ func TestSpotSettingsMigration(t *testing.T) {
 		"RootVolSizeInGiB":96
 	}`
 	writeSpotSettingsFixture(t, legacyPath, legacy)
-	legacyEast := LaunchEc2SpotArgs{
+	legacyEast := LaunchArgs{
 		InstanceTypes:    []types.InstanceType{"c6a.large"},
 		KeyPair:          "legacy-east",
 		SecurityGroupId:  "sg-legacy-east",

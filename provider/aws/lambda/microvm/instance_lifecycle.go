@@ -47,16 +47,20 @@ func (inst *Instance) Terminate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = inst.client.TerminateMicrovm(ctx, &lambdamicrovms.TerminateMicrovmInput{
-		MicrovmIdentifier: aws.String(string(inst.id)),
-	})
-	if err := inst.reconcileLifecycle(ctx, "terminate", err, types.MicrovmStateTerminating, types.MicrovmStateTerminated); err != nil {
+	if err := inst.requestTermination(ctx); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("remove MicroVM %q record in %s after termination was accepted: %w", inst.id, inst.region, err)
 	}
 	return nil
+}
+
+func (inst *Instance) requestTermination(ctx context.Context) error {
+	_, err := inst.client.TerminateMicrovm(ctx, &lambdamicrovms.TerminateMicrovmInput{
+		MicrovmIdentifier: aws.String(string(inst.id)),
+	})
+	return inst.reconcileLifecycle(ctx, "terminate", err, types.MicrovmStateTerminating, types.MicrovmStateTerminated)
 }
 
 func (inst *Instance) reconcileLifecycle(ctx context.Context, action string, err error, accepted ...types.MicrovmState) error {

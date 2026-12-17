@@ -1,0 +1,13 @@
+# Copyright © 2026 Mike Brown. All Rights Reserved.
+#
+# See LICENSE file at the root of this package for license terms
+
+# ../cmd/microvm-guest/hooks.go supplies ports.SSH with -p.
+# Leave the port off ListenAddress so it follows that setting.
+ListenAddress 127.0.0.1
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+AuthenticationMethods publickey
+Subsystem sftp internal-sftp

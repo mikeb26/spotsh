@@ -1,0 +1,27 @@
+# Copyright © 2026 Mike Brown. All Rights Reserved.
+#
+# See LICENSE file at the root of this package for license terms
+
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal
+
+RUN dnf install -y openssh-server openssh-clients shadow-utils \
+    && dnf clean all \
+    && rm -f /etc/ssh/ssh_host_* \
+    && useradd --create-home --user-group --shell /bin/bash --password '*' ec2-user \
+    && install -d -m 0700 -o ec2-user -g ec2-user /home/ec2-user/.ssh \
+    && usermod --password '*' root \
+    && install -d -m 0700 /root/.ssh
+
+COPY sudo.sh /usr/bin/sudo
+RUN chmod 0755 /usr/bin/sudo
+
+USER root
+
+COPY @GUEST@ /usr/local/bin/microvm-guest
+COPY sshd_config /etc/ssh/sshd_config
+# Match Bridge and Hooks in ../internal/ports/ports.go. The manual
+# image build in README.md also passes HOOK_PORT to Lambda.
+ARG BRIDGE_PORT=8080
+ARG HOOK_PORT=9000
+EXPOSE ${BRIDGE_PORT} ${HOOK_PORT}
+CMD ["/usr/local/bin/microvm-guest"]

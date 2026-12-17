@@ -28,4 +28,8 @@ var (
 	errConflictingLaunchImage = errors.New("choose one of --image and --image-archive")
 	errImageRecipeCollision   = errors.New("image exists with different ownership or recipe")
 	errImageUnavailable       = errors.New("MicroVM image is unavailable for launch")
+	errInvalidInstanceID      = errors.New("invalid MicroVM ID")
+	errUnmanagedInstance      = errors.New("instance is not managed by spotsh")
+	errMismatchedInstanceID   = errors.New("Lambda returned a different MicroVM ID")
+	errListArgsType           = errors.New("MicroVM inventory accepts no provider-specific list arguments")
 )

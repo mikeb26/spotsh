@@ -109,8 +109,8 @@ func enrichInstanceZonesAndPrices(ctx context.Context, cfg aws.Config, details [
 	}
 	for i := range details {
 		entry := &details[i]
-		if price := prices.InstanceTypes[entry.InstanceType]; price != nil {
-			if zone := price.Regions[cfg.Region].Azs[entry.AzName]; zone != nil {
+		if price := prices[entry.InstanceType]; price != nil {
+			if zone := price.Azs[entry.AzName]; zone != nil {
 				entry.CurrentPrice = zone.CurPrice
 			}
 		}

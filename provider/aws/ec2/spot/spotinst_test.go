@@ -71,16 +71,14 @@ func TestLaunch(t *testing.T) {
 }
 
 func TestBuildFleetLaunchTemplateOverridesFiltersAllowedAzs(t *testing.T) {
-	region := "ap-southeast-5"
 	iType := types.InstanceType("c8i.48xlarge")
-	spotPriceResult := newTestSpotPriceResult(region, iType,
+	spotPriceResult := newTestSpotPriceResult(iType,
 		map[string]float64{
 			"ap-southeast-5b": 0.70,
 			"ap-southeast-5c": 0.88,
 		})
 
-	overrides := buildFleetLaunchTemplateOverrides(region,
-		[]types.InstanceType{iType}, []string{"ap-southeast-5c"}, spotPriceResult)
+	overrides := buildFleetLaunchTemplateOverrides([]types.InstanceType{iType}, []string{"ap-southeast-5c"}, spotPriceResult)
 
 	if len(overrides) != 1 {
 		t.Fatalf("expected 1 override, got %v", len(overrides))
@@ -94,16 +92,14 @@ func TestBuildFleetLaunchTemplateOverridesFiltersAllowedAzs(t *testing.T) {
 }
 
 func TestBuildFleetLaunchTemplateOverridesSortsBySpotPrice(t *testing.T) {
-	region := "ap-southeast-5"
 	iType := types.InstanceType("c8i.48xlarge")
-	spotPriceResult := newTestSpotPriceResult(region, iType,
+	spotPriceResult := newTestSpotPriceResult(iType,
 		map[string]float64{
 			"ap-southeast-5a": 0.90,
 			"ap-southeast-5c": 0.88,
 		})
 
-	overrides := buildFleetLaunchTemplateOverrides(region,
-		[]types.InstanceType{iType}, nil, spotPriceResult)
+	overrides := buildFleetLaunchTemplateOverrides([]types.InstanceType{iType}, nil, spotPriceResult)
 
 	if len(overrides) != 2 {
 		t.Fatalf("expected 2 overrides, got %v", len(overrides))
@@ -114,41 +110,24 @@ func TestBuildFleetLaunchTemplateOverridesSortsBySpotPrice(t *testing.T) {
 }
 
 func TestBuildFleetLaunchTemplateOverridesReturnsEmptyWhenAllowedAzHasNoSpotPrice(t *testing.T) {
-	region := "ap-southeast-5"
 	iType := types.InstanceType("c8i.48xlarge")
-	spotPriceResult := newTestSpotPriceResult(region, iType,
+	spotPriceResult := newTestSpotPriceResult(iType,
 		map[string]float64{"ap-southeast-5a": 0.90})
 
-	overrides := buildFleetLaunchTemplateOverrides(region,
-		[]types.InstanceType{iType}, []string{"ap-southeast-5c"}, spotPriceResult)
+	overrides := buildFleetLaunchTemplateOverrides([]types.InstanceType{iType}, []string{"ap-southeast-5c"}, spotPriceResult)
 
 	if len(overrides) != 0 {
 		t.Fatalf("expected no overrides, got %v", len(overrides))
 	}
 }
 
-func newTestSpotPriceResult(region string, iType types.InstanceType,
-	azPrices map[string]float64) *LookupEc2SpotPriceResult {
-
-	lookupReg := &LookupEc2SpotPriceRegion{
-		Region: region,
-		Azs:    make(map[string]*LookupEc2SpotPriceAz),
-	}
+func newTestSpotPriceResult(iType types.InstanceType, azPrices map[string]float64) LookupEc2SpotPriceResult {
+	result := newSpotPriceResult([]types.InstanceType{iType})
 	for azName, price := range azPrices {
-		lookupReg.Azs[azName] = &LookupEc2SpotPriceAz{
+		result[iType].Azs[azName] = &LookupEc2SpotPriceAz{
 			AzName:   azName,
 			CurPrice: price,
 		}
 	}
-
-	return &LookupEc2SpotPriceResult{
-		InstanceTypes: map[types.InstanceType]*LookupEc2SpotPriceIType{
-			iType: {
-				InstanceType: iType,
-				Regions: map[string]*LookupEc2SpotPriceRegion{
-					region: lookupReg,
-				},
-			},
-		},
-	}
+	return result
 }

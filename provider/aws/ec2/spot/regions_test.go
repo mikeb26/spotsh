@@ -13,12 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh/provider"
 )
@@ -161,112 +157,5 @@ func TestSpotRegionCancellation(t *testing.T) {
 	}
 	if _, err := p.ListRegions(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled ListRegions error = %v", err)
-	}
-}
-
-func TestSpotRegionQueriesOffline(t *testing.T) {
-	for _, test := range []struct {
-		region      provider.RegionID
-		want        []provider.RegionID
-		discoveries int
-	}{
-		{"all", []provider.RegionID{spotTestEast, spotTestWest}, 2},
-		{"me-south-1", []provider.RegionID{"me-south-1"}, 0},
-	} {
-		t.Run(string(test.region), func(t *testing.T) {
-			var mu sync.Mutex
-			seen := make(map[string][]provider.RegionID)
-			spotTestAWS(t, test.region, func(w http.ResponseWriter, r *http.Request) {
-				action, region := r.Form.Get("Action"), spotTestSigningRegion(r)
-				mu.Lock()
-				seen[action] = append(seen[action], region)
-				mu.Unlock()
-				switch action {
-				case "DescribeRegions":
-					respondSpotTestRegions(t, w, r)
-				case "DescribeSpotPriceHistory":
-					price, zone, next := "0.08", "a", ""
-					switch token := r.Form.Get("NextToken"); token {
-					case "":
-						next = fmt.Sprintf("<nextToken>%s-prices</nextToken>", region)
-					case string(region) + "-prices":
-						price, zone = "0.04", "b"
-						if region == spotTestWest {
-							price = "0.02"
-						}
-					default:
-						t.Errorf("price page token for %s = %q", region, token)
-						w.WriteHeader(http.StatusBadRequest)
-						return
-					}
-					fmt.Fprintf(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet><item>
-						<instanceType>c6a.large</instanceType><availabilityZone>%s%s</availabilityZone>
-						<availabilityZoneId>%s-az%s</availabilityZoneId><spotPrice>%s</spotPrice>
-						</item></spotPriceHistorySet>%s</DescribeSpotPriceHistoryResponse>`, region, zone, region, zone, price, next)
-				case "GetSpotPlacementScores":
-					switch token := r.Form.Get("NextToken"); token {
-					case "":
-						fmt.Fprintf(w, `<GetSpotPlacementScoresResponse><nextToken>%s-scores</nextToken></GetSpotPlacementScoresResponse>`, region)
-					case string(region) + "-scores":
-						fmt.Fprintf(w, `<GetSpotPlacementScoresResponse><spotPlacementScoreSet><item>
-							<availabilityZoneId>%s-azb</availabilityZoneId><score>8</score>
-							</item></spotPlacementScoreSet></GetSpotPlacementScoresResponse>`, region)
-					default:
-						t.Errorf("placement score page token for %s = %q", region, token)
-						w.WriteHeader(http.StatusBadRequest)
-					}
-				case "DescribeInstances", "DescribeKeyPairs":
-					fmt.Fprintf(w, "<%sResponse/>", action)
-				default:
-					t.Errorf("unexpected EC2 action %q", action)
-					w.WriteHeader(http.StatusBadRequest)
-				}
-			})
-			cfg, err := config.LoadDefaultConfig(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Both queries must use the supplied config, including during discovery.
-			t.Setenv("AWS_PROFILE", "missing-spot-profile")
-			prices, err := LookupEc2SpotPrices(cfg, []types.InstanceType{"c6a.large", "c6a.xlarge"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cheapestRegion := test.want[len(test.want)-1]
-			large, xlarge := prices.InstanceTypes["c6a.large"], prices.InstanceTypes["c6a.xlarge"]
-			if prices.CheapestIType != large || large.CheapestRegion != large.Regions[string(cheapestRegion)] ||
-				len(large.Regions) != len(test.want) || len(xlarge.Regions) != len(test.want) {
-				t.Fatalf("unexpected merged pricing result: large=%+v, xlarge=%+v", large, xlarge)
-			}
-			for _, region := range test.want {
-				if priced := large.Regions[string(region)]; priced == nil || len(priced.Azs) != 2 ||
-					priced.CheapestAz == nil || priced.CheapestAz != priced.Azs[string(region)+"b"] || priced.CheapestAz.PlacementScore != 8 {
-					t.Errorf("prices in %s = %+v, want two AZs with a placement score for the cheapest", region, priced)
-				}
-				if empty := xlarge.Regions[string(region)]; empty == nil || len(empty.Azs) != 0 || empty.CheapestAz != nil {
-					t.Errorf("missing-price type in %s = %+v, want an empty regional entry", region, empty)
-				}
-			}
-			if _, err := LookupEc2Spot(t.Context(), cfg, ""); err != nil {
-				t.Fatal(err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if got := len(seen["DescribeRegions"]); got != test.discoveries {
-				t.Errorf("DescribeRegions called %d times, want %d", got, test.discoveries)
-			}
-			for _, action := range []string{"DescribeSpotPriceHistory", "GetSpotPlacementScores", "DescribeInstances"} {
-				want := test.want
-				if action != "DescribeInstances" {
-					want = append(slices.Clone(want), want...)
-					slices.Sort(want)
-				}
-				got := seen[action]
-				slices.Sort(got)
-				if !slices.Equal(got, want) {
-					t.Errorf("%s regions = %v, want %v", action, got, want)
-				}
-			}
-		})
 	}
 }

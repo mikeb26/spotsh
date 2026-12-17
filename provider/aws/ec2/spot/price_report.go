@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+
 	"github.com/mikeb26/spotsh/provider"
 )
 
@@ -37,15 +39,14 @@ func (p *Provider) Prices(ctx context.Context, regions []provider.RegionID, opts
 	}
 
 	var lines []spotPriceLine
-	loadPrices := func(work context.Context, region provider.RegionID) (*LookupEc2SpotPriceResult, error) {
+	loadPrices := func(work context.Context, region provider.RegionID) (LookupEc2SpotPriceResult, error) {
 		return p.RegionalPrices(work, region, query.InstanceTypes)
 	}
 	for prices, err := range provider.QueryRegions(ctx, regions, loadPrices) {
 		if err != nil {
 			return "", fmt.Errorf("EC2 Spot prices: %w", err)
 		}
-		for _, inst := range prices.Value.InstanceTypes {
-			regional := inst.Regions[string(prices.Region)]
+		for inst, regional := range prices.Value {
 			if query.AllAZs {
 				for _, az := range regional.Azs {
 					lines = append(lines, newSpotPriceLine(inst, az))
@@ -101,7 +102,7 @@ var spotPriceHeader = spotPriceLine{
 	placementScore: "SCORE",
 }
 
-func newSpotPriceLine(lookupInst *LookupEc2SpotPriceIType,
+func newSpotPriceLine(instanceType types.InstanceType,
 	lookupAz *LookupEc2SpotPriceAz) spotPriceLine {
 
 	placementScore := "-"
@@ -113,7 +114,7 @@ func newSpotPriceLine(lookupInst *LookupEc2SpotPriceIType,
 		spotPrice:      lookupAz.CurPrice,
 		spotPriceVCPU:  lookupAz.CurPriceVCPU,
 		score:          lookupAz.PlacementScore,
-		instanceType:   string(lookupInst.InstanceType),
+		instanceType:   string(instanceType),
 		azName:         lookupAz.AzName,
 		price:          fmt.Sprintf("$%v/hr", lookupAz.CurPrice),
 		priceVCPU:      fmt.Sprintf("%.4v¢/vcpu_hr", lookupAz.CurPriceVCPU*100),

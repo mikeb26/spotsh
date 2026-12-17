@@ -28,8 +28,16 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 		}
 		switch action := r.Form.Get("Action"); action {
 		case "DescribeSpotPriceHistory":
+			if r.Form.Get("NextToken") == "" {
+				fmt.Fprint(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>
+					<item><instanceType>c6a.large</instanceType><availabilityZone>me-south-1a</availabilityZone><availabilityZoneId>mes1-az1</availabilityZoneId><spotPrice>0.06</spotPrice></item>
+				</spotPriceHistorySet><nextToken>more-prices</nextToken></DescribeSpotPriceHistoryResponse>`)
+				return
+			}
+			if got := r.Form.Get("NextToken"); got != "more-prices" {
+				t.Errorf("price history token = %q, want more-prices", got)
+			}
 			fmt.Fprint(w, `<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>
-				<item><instanceType>c6a.large</instanceType><availabilityZone>me-south-1a</availabilityZone><availabilityZoneId>mes1-az1</availabilityZoneId><spotPrice>0.06</spotPrice></item>
 				<item><instanceType>c6a.large</instanceType><availabilityZone>me-south-1b</availabilityZone><availabilityZoneId>mes1-az2</availabilityZoneId><spotPrice>0.04</spotPrice></item>
 				<item><instanceType>c6a.xlarge</instanceType><availabilityZone>me-south-1a</availabilityZone><availabilityZoneId>mes1-az1</availabilityZoneId><spotPrice>0.05</spotPrice></item>
 			</spotPriceHistorySet></DescribeSpotPriceHistoryResponse>`)
@@ -39,6 +47,13 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 			}
 			if r.Form.Get("InstanceType.3") != "" {
 				t.Error("placement score requested for a type without price data")
+			}
+			if r.Form.Get("NextToken") == "" {
+				fmt.Fprint(w, `<GetSpotPlacementScoresResponse><nextToken>more-scores</nextToken></GetSpotPlacementScoresResponse>`)
+				return
+			}
+			if got := r.Form.Get("NextToken"); got != "more-scores" {
+				t.Errorf("placement score token = %q, want more-scores", got)
 			}
 			fmt.Fprint(w, `<GetSpotPlacementScoresResponse><spotPlacementScoreSet>
 				<item><availabilityZoneId>mes1-az2</availabilityZoneId><score>8</score></item>
@@ -55,10 +70,8 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	large := result.InstanceTypes[iTypes[0]]
-	r := large.Regions[string(region)]
-	if len(large.Regions) != 1 || len(r.Azs) != 2 || r.CheapestAz != r.Azs["me-south-1b"] ||
-		result.CheapestIType != large || large.CheapestRegion != r {
+	r := result[iTypes[0]]
+	if len(r.Azs) != 2 || r.CheapestAz != r.Azs["me-south-1b"] {
 		t.Fatalf("unexpected price choices for %s: %+v", region, r)
 	}
 	if got, want := *r.CheapestAz, (LookupEc2SpotPriceAz{
@@ -69,11 +82,11 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 	if got := r.Azs["me-south-1a"].PlacementScore; got != 0 {
 		t.Errorf("missing placement score = %d, want 0", got)
 	}
-	xlarge := result.InstanceTypes[iTypes[1]].CheapestRegion.CheapestAz
+	xlarge := result[iTypes[1]].CheapestAz
 	if xlarge.CurPriceVCPU != 0.0125 {
 		t.Errorf("per-vCPU price = %v, want 0.0125", xlarge.CurPriceVCPU)
 	}
-	missing := result.InstanceTypes[iTypes[2]].Regions[string(region)]
+	missing := result[iTypes[2]]
 	if len(missing.Azs) != 0 || missing.CheapestAz != nil {
 		t.Errorf("type without price data = %+v", missing)
 	}
@@ -86,7 +99,7 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(overrides) != 3 || overrides[0].InstanceType != result.CheapestIType.InstanceType ||
+	if len(overrides) != 3 || overrides[0].InstanceType != iTypes[0] ||
 		aws.ToString(overrides[0].AvailabilityZone) != r.CheapestAz.AzName ||
 		overrides[1].InstanceType != iTypes[1] || aws.ToString(overrides[1].AvailabilityZone) != xlarge.AzName ||
 		overrides[2].InstanceType != iTypes[0] || aws.ToString(overrides[2].AvailabilityZone) != "me-south-1a" {
@@ -111,11 +124,11 @@ func TestSpotRegionalPriceDefaultsOffline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.CheapestIType != nil || len(result.InstanceTypes) != len(want) {
+		if len(result) != len(want) {
 			t.Fatalf("empty regional pricing result = %+v, want types %v", result, want)
 		}
 		for _, iType := range want {
-			if entry := result.InstanceTypes[iType]; entry == nil || entry.CheapestRegion != nil {
+			if entry := result[iType]; entry == nil || entry.CheapestAz != nil {
 				t.Errorf("type without price data %q = %+v", iType, entry)
 			}
 		}
@@ -149,12 +162,12 @@ func TestSpotRegionalPriceDefaultsOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result, err := LookupEc2SpotPrices(cfg, explicitTypes); result != nil || err == nil ||
+	if result, err := lookupLaunchPrices(ctx, cfg, explicitTypes); result != nil || err == nil ||
 		!strings.Contains(err.Error(), "appear to be available") {
-		t.Errorf("legacy pricing with no data = %v, %v", result, err)
+		t.Errorf("launch pricing with no data = %v, %v", result, err)
 	}
-	if _, err := LookupEc2SpotPrices(cfg, nil); !errors.Is(err, errNoPriceTypes) {
-		t.Errorf("legacy pricing with no requested types = %v, want %v", err, errNoPriceTypes)
+	if _, err := lookupLaunchPrices(ctx, cfg, nil); !errors.Is(err, errNoPriceTypes) {
+		t.Errorf("launch pricing with no requested types = %v, want %v", err, errNoPriceTypes)
 	}
 	if _, err := p.RegionalPrices(ctx, "all", nil); err == nil || !strings.Contains(err.Error(), "single EC2 region") {
 		t.Errorf("aggregate region passed to RegionalPrices = %v", err)
@@ -220,8 +233,8 @@ func TestSpotRegionalPriceIncompleteOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	large := result.InstanceTypes[iTypes[0]].Regions[string(spotTestEast)]
-	xlarge := result.InstanceTypes[iTypes[1]].Regions[string(spotTestEast)]
+	large := result[iTypes[0]]
+	xlarge := result[iTypes[1]]
 	if len(large.Azs) != 1 || large.CheapestAz == nil || large.CheapestAz.AzName != "us-east-1a" ||
 		large.CheapestAz.PlacementScore != 0 || len(xlarge.Azs) != 0 || xlarge.CheapestAz != nil {
 		t.Errorf("pricing with incomplete data = %+v, %+v", large, xlarge)

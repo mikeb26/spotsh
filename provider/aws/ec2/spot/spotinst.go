@@ -19,7 +19,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh"
-	spotaws "github.com/mikeb26/spotsh/provider/aws"
 	providerec2 "github.com/mikeb26/spotsh/provider/aws/ec2"
 )
 
@@ -682,14 +681,13 @@ func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
 	launchArgs *LaunchEc2SpotArgs,
 	sgId string) ([]types.FleetLaunchTemplateOverridesRequest, error) {
 
-	spotPriceResult, err := lookupEc2SpotPrices(ctx, awsCfg, launchArgs.InstanceTypes)
+	spotPriceResult, err := lookupLaunchPrices(ctx, awsCfg, launchArgs.InstanceTypes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up spot prices for launch candidates: %w",
 			err)
 	}
 
-	overrides := buildFleetLaunchTemplateOverrides(awsCfg.Region,
-		launchArgs.InstanceTypes, launchArgs.AzNames, spotPriceResult)
+	overrides := buildFleetLaunchTemplateOverrides(launchArgs.InstanceTypes, launchArgs.AzNames, spotPriceResult)
 	if len(overrides) == 0 {
 		azConstraint := ""
 		if len(launchArgs.AzNames) > 0 {
@@ -703,9 +701,8 @@ func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
 	return overrides, nil
 }
 
-func buildFleetLaunchTemplateOverrides(region string,
-	iTypes []types.InstanceType, allowedAzs []string,
-	spotPriceResult *LookupEc2SpotPriceResult) []types.FleetLaunchTemplateOverridesRequest {
+func buildFleetLaunchTemplateOverrides(iTypes []types.InstanceType, allowedAzs []string,
+	spotPriceResult LookupEc2SpotPriceResult) []types.FleetLaunchTemplateOverridesRequest {
 
 	instanceTypeOrder := make(map[types.InstanceType]int)
 	for idx, iType := range iTypes {
@@ -715,20 +712,13 @@ func buildFleetLaunchTemplateOverrides(region string,
 	}
 
 	candidates := make([]fleetLaunchCandidate, 0)
-	if spotPriceResult == nil {
-		return nil
-	}
 	for _, iType := range iTypes {
-		lookupIType := spotPriceResult.InstanceTypes[iType]
+		lookupIType := spotPriceResult[iType]
 		if lookupIType == nil {
 			continue
 		}
-		lookupReg := lookupIType.Regions[region]
-		if lookupReg == nil {
-			continue
-		}
 
-		for azName, lookupAz := range lookupReg.Azs {
+		for azName, lookupAz := range lookupIType.Azs {
 			if lookupAz == nil {
 				continue
 			}
@@ -937,135 +927,4 @@ func GetTagValue(awsCfg aws.Config, instanceId string,
 	}
 
 	return *tagOutput.Tags[0].Value, nil
-}
-
-// LookupEc2Spot returns running instances marked with tagPrefix in the
-// configured region or all default regions. An empty prefix uses spotsh.
-func LookupEc2Spot(ctx context.Context,
-	awsCfg aws.Config, tagPrefix string) ([]LaunchEc2SpotResult, error) {
-
-	if tagPrefix == "" {
-		tagPrefix = providerec2.DefaultTagPrefix
-	}
-	query := func(work context.Context, cfg aws.Config) ([]LaunchEc2SpotResult, error) {
-		return lookupEc2SpotOneRegion(work, cfg, tagPrefix)
-	}
-	regions, err := spotaws.QueryRegionalConfigs(ctx, awsCfg, query)
-	if err != nil {
-		return nil, err
-	}
-	resultsAllRegions := make([]LaunchEc2SpotResult, 0)
-	for regional, err := range regions {
-		if err != nil {
-			return nil, err
-		}
-		resultsAllRegions = append(resultsAllRegions, regional.Value...)
-	}
-
-	return resultsAllRegions, nil
-}
-
-func lookupEc2SpotOneRegion(ctx context.Context, awsCfg aws.Config,
-	tagPrefix string) ([]LaunchEc2SpotResult, error) {
-
-	launchResults := make([]LaunchEc2SpotResult, 0)
-
-	ec2Client := ec2.NewFromConfig(awsCfg)
-	dryRun := false
-	maxResults := int32(1000)
-	describeInput := &ec2.DescribeInstancesInput{
-		DryRun:     &dryRun,
-		MaxResults: &maxResults,
-	}
-	descOutput, err := ec2Client.DescribeInstances(ctx, describeInput)
-	if err != nil {
-		return launchResults, err
-	}
-	keysResult, err := providerec2.LookupKeysWithContext(ctx, awsCfg)
-	if err != nil {
-		return launchResults, err
-	}
-
-	azMap := make(map[string]string)
-	var iTypes []types.InstanceType
-
-	var foundSpotShTag bool
-	var user string
-	var os string
-	userTagKey := tagPrefix + "." + providerec2.UserTagSuffix
-	osTagKey := tagPrefix + "." + providerec2.OsTagSuffix
-	for _, resv := range descOutput.Reservations {
-		for _, inst := range resv.Instances {
-			if inst.State.Name != types.InstanceStateNameRunning {
-				continue
-			}
-			foundSpotShTag = false
-			for _, tag := range inst.Tags {
-				if *tag.Key == userTagKey {
-					foundSpotShTag = true
-					user = *tag.Value
-				} else if *tag.Key == osTagKey {
-					os = *tag.Value
-				}
-			}
-			if !foundSpotShTag {
-				continue
-			}
-
-			localKeyFile := ""
-			for _, keyItem := range keysResult.Keys {
-				if inst.KeyName != nil && keyItem.Name == *inst.KeyName {
-					localKeyFile = keyItem.LocalKeyFile
-					break
-				}
-			}
-
-			azName, err := providerec2.GetAzNameFromSubnetId(ec2Client, azMap,
-				*inst.SubnetId)
-			if err != nil {
-				return launchResults, err
-			}
-			iTypes = append(iTypes, inst.InstanceType)
-			publicIp := ""
-			if inst.PublicIpAddress != nil {
-				publicIp = *inst.PublicIpAddress
-			}
-			launchResult := LaunchEc2SpotResult{
-				InstanceId:   *inst.InstanceId,
-				PublicIp:     publicIp,
-				User:         user,
-				LocalKeyFile: localKeyFile,
-				InstanceType: inst.InstanceType,
-				ImageId:      *inst.ImageId,
-				AzName:       azName,
-				CurrentPrice: 0.00,
-				DnsName:      *inst.PublicDnsName,
-				Os:           spotsh.OsFromString(os),
-				SgId:         *inst.SecurityGroups[0].GroupId,
-			}
-
-			launchResults = append(launchResults, launchResult)
-		}
-	}
-
-	if len(iTypes) == 0 {
-		return launchResults, nil
-	}
-
-	spotPriceResult, err := lookupEc2SpotPrices(ctx, awsCfg, iTypes)
-	if err != nil {
-		return launchResults, err
-	}
-
-	for idx := range launchResults {
-		launchResult := &launchResults[idx]
-		iType := launchResult.InstanceType
-		reg := awsCfg.Region
-		azName := launchResult.AzName
-		curPrice :=
-			spotPriceResult.InstanceTypes[iType].Regions[reg].Azs[azName].CurPrice
-		launchResult.CurrentPrice = curPrice
-	}
-
-	return launchResults, nil
 }

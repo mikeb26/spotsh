@@ -9,7 +9,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"iter"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,32 +16,6 @@ import (
 
 	"github.com/mikeb26/spotsh/provider"
 )
-
-// QueryRegionalConfigs resolves the region list once and runs query with a
-// copy of cfg for each region. For "all" it uses the default AWS region list.
-func QueryRegionalConfigs[T any](ctx context.Context, cfg aws.Config,
-	query func(context.Context, aws.Config) (T, error)) (iter.Seq2[provider.RegionResult[T], error], error) {
-
-	regions, err := regionalIDs(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	return provider.QueryRegions(ctx, regions, func(work context.Context, region provider.RegionID) (T, error) {
-		regional := cfg
-		regional.Region = string(region)
-		return query(work, regional)
-	}), nil
-}
-
-func regionalIDs(ctx context.Context, cfg aws.Config) ([]provider.RegionID, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if cfg.Region == "all" {
-		return ListRegions(ctx, cfg)
-	}
-	return []provider.RegionID{provider.RegionID(cfg.Region)}, nil
-}
 
 // ListRegions returns the default regions for queries across an AWS account.
 func ListRegions(ctx context.Context, cfg aws.Config) ([]provider.RegionID, error) {

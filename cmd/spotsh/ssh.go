@@ -46,7 +46,7 @@ func (c *cli) scpMain(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ssh.ExecSCP(dest, f.Args(), c.out); err != nil {
+	if err := ssh.ExecSCP(dest, f.Args(), c.errOut); err != nil {
 		return fmt.Errorf("failed to exec scp: %w", err)
 	}
 	return nil

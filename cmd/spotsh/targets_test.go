@@ -226,40 +226,61 @@ func TestConnectOptionsOffline(t *testing.T) {
 	}
 }
 
+func recordOpenSSHClients(t *testing.T, clients ...string) (bin, record string) {
+	t.Helper()
+	bin = t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$SPOTSH_CONNECT_ARGV\"\nexit 42\n"
+	for _, client := range clients {
+		if err := os.WriteFile(filepath.Join(bin, client), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record = filepath.Join(bin, "argv")
+	t.Setenv("PATH", bin)
+	t.Setenv("SPOTSH_CONNECT_ARGV", record)
+	return bin, record
+}
+
+func checkOpenSSHArgs(t *testing.T, record string, want []string) {
+	t.Helper()
+	data, err := os.ReadFile(record)
+	if err != nil || string(data) != strings.Join(want, "\x00")+"\x00" {
+		t.Fatalf("recorded argv = %q (%v), want %q", data, err, want)
+	}
+}
+
+const handoffSSHPort = 2222
+
 func TestConnectClientHandoffOffline(t *testing.T) {
 	testBinary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct {
+	type handoffCase struct {
 		mode, client, portFlag string
 		args                   []string
-	}{
+	}
+	for _, tt := range []handoffCase{
 		{"bare", "ssh", "-p", []string{"--", "guest@192.0.2.22"}},
 		{"ssh", "ssh", "-p", []string{"-o", "ProxyCommand='/helper path' 'literal %%h' 'quote'\\''s'", "--", "root@shell-alias", "uname", "-a"}},
 		{"scp", "scp", "-P", []string{"-o", "ProxyCommand='/helper path' 'literal %%h' 'quote'\\''s'", "-rp", "guest@shell-alias:/guest@shell-alias", "./copy"}},
 	} {
 		t.Run(tt.mode, func(t *testing.T) {
-			bin := t.TempDir()
-			script := "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$SPOTSH_CONNECT_ARGV\"\nexit 42\n"
-			if err := os.WriteFile(filepath.Join(bin, tt.client), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			record := filepath.Join(bin, "argv")
-			t.Setenv("PATH", bin)
-			t.Setenv("SPOTSH_CONNECT_ARGV", record)
+			_, record := recordOpenSSHClients(t, tt.client)
 			t.Setenv("SPOTSH_CONNECT_MODE", tt.mode)
 			cmd := exec.CommandContext(t.Context(), testBinary, "-test.run=^TestConnectClientHandoffChild$")
-			output, err := cmd.CombinedOutput()
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			output, err := cmd.Output()
 			var exited *exec.ExitError
 			if !errors.As(err, &exited) || exited.ExitCode() != 42 {
-				t.Fatalf("exit = %v, want status 42 (output: %s)", err, output)
+				t.Fatalf("exit = %v, want status 42 (stdout=%q, stderr=%q)", err, output, stderr.String())
 			}
-			want := append([]string{"-o", "ConnectTimeout=5", "-i", "/keys/test identity", tt.portFlag, "2222", "-o", "BatchMode=yes"}, tt.args...)
-			data, err := os.ReadFile(record)
-			if err != nil || string(data) != strings.Join(want, "\x00")+"\x00" {
-				t.Fatalf("recorded argv = %q (%v), want %q", data, err, want)
+			if len(output) != 0 || !strings.HasPrefix(stderr.String(), "exec ["+tt.client+" ") {
+				t.Fatalf("client handoff stdout=%q, stderr=%q", output, stderr.String())
 			}
+			want := append([]string{"-o", "ConnectTimeout=5", "-i", "/keys/test identity", tt.portFlag, fmt.Sprint(handoffSSHPort), "-o", "BatchMode=yes"}, tt.args...)
+			checkOpenSSHArgs(t, record, want)
 		})
 	}
 }
@@ -270,8 +291,9 @@ func TestConnectClientHandoffChild(t *testing.T) {
 		return
 	}
 	c, p := newConnectionCLI(t, "")
+	c.out, c.errOut = os.Stdout, os.Stderr
 	p.dest = ssh.Destination{
-		Host: "shell-alias", User: "guest", Port: 2222, IdentityFile: "/keys/test identity",
+		Host: "shell-alias", User: "guest", Port: handoffSSHPort, IdentityFile: "/keys/test identity",
 		Options: []string{"BatchMode=yes"}, ProxyCommand: []string{"/helper path", "literal %h", "quote's"},
 	}
 	p.listErr = errors.New("exact lookup must bypass the list")

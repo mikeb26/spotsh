@@ -7,6 +7,9 @@
 package microvm
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"sync"
 
@@ -54,4 +57,12 @@ func (p *Provider) WithProgress(w io.Writer) *Provider {
 // ID returns the provider ID without accessing AWS or local configuration.
 func (*Provider) ID() provider.ProviderID {
 	return ID
+}
+
+// Prices reports that the MicroVM provider has no pricing report.
+func (*Provider) Prices(_ context.Context, _ []provider.RegionID, _ provider.PriceOptions, args provider.PriceArgs) (string, error) {
+	if args != nil {
+		return "", fmt.Errorf("%w, got %T", errPriceArgsType, args)
+	}
+	return "", fmt.Errorf("pricing for %s: %w", ID, errors.ErrUnsupported)
 }

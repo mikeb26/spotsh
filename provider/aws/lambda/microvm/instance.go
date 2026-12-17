@@ -5,6 +5,10 @@
 package microvm
 
 import (
+	"context"
+	"errors"
+	"fmt"
+
 	"github.com/aws/aws-sdk-go-v2/service/lambdamicrovms"
 	"github.com/aws/aws-sdk-go-v2/service/lambdamicrovms/types"
 
@@ -28,6 +32,11 @@ func newInstance(client *lambdamicrovms.Client, region provider.RegionID, id spo
 func (inst *Instance) ID() spotsh.InstanceID         { return inst.id }
 func (inst *Instance) SourceImageID() spotsh.ImageID { return inst.imageID }
 func (*Instance) Name() (string, error)              { return "", nil }
+
+// PrepareUDP reports that the SSH bridge cannot forward UDP traffic.
+func (inst *Instance) PrepareUDP(_ context.Context, port uint16) (string, error) {
+	return "", fmt.Errorf("UDP port %d on MicroVM %q: %w", port, inst.id, errors.ErrUnsupported)
+}
 
 func (inst *Instance) State() (spotsh.InstanceState, error) {
 	switch inst.state {

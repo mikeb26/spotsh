@@ -33,4 +33,5 @@ var (
 	errMismatchedInstanceID   = errors.New("Lambda returned a different MicroVM ID")
 	errLaunchArgsType         = errors.New("MicroVM launch requires *microvm.LaunchArgs")
 	errListArgsType           = errors.New("MicroVM inventory accepts no provider-specific list arguments")
+	errPriceArgsType          = errors.New("MicroVM pricing accepts no provider-specific price arguments")
 )

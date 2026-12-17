@@ -7,7 +7,7 @@ package ec2
 import (
 	"context"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -17,14 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"github.com/mikeb26/spotsh/vpn"
+	"github.com/mikeb26/spotsh/ssh"
 )
-
-func GetDefaultSecurityGroupId(awsCfg aws.Config) (string, error) {
-	ec2Client := ec2.NewFromConfig(awsCfg)
-
-	return GetDefaultSecurityGroupIdWithClient(ec2Client)
-}
 
 // ExternalIP looks up the public address used for a caller's ingress rule.
 func ExternalIP(ctx context.Context) (string, error) {
@@ -42,7 +36,7 @@ func ExternalIP(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("failed to get external IP: %s", resp.Status)
 	}
 
-	ip, err := ioutil.ReadAll(resp.Body)
+	ip, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
@@ -61,7 +55,7 @@ func parseExternalIP(externalIP string) (net.IP, error) {
 
 func addSshIngressRule(ctx context.Context, host string, externalIP string,
 	ec2Client *ec2.Client, sgId string) error {
-	return addPortIngressRule(ctx, host, externalIP, "tcp", 22, "ssh", ec2Client,
+	return addPortIngressRule(ctx, host, externalIP, "tcp", ssh.DefaultPort, "ssh", ec2Client,
 		sgId)
 }
 
@@ -107,7 +101,7 @@ func addPortIngressRule(ctx context.Context, host string, externalIP string,
 
 func hasSshIngressRule(ctx context.Context, externalIP string,
 	ec2Client *ec2.Client, sgId string) (bool, error) {
-	return hasPortIngressRule(ctx, externalIP, "tcp", 22, ec2Client, sgId)
+	return hasPortIngressRule(ctx, externalIP, "tcp", ssh.DefaultPort, ec2Client, sgId)
 }
 
 func hasPortIngressRule(ctx context.Context, externalIP string, protocol string,
@@ -136,10 +130,6 @@ func hasPortIngressRule(ctx context.Context, externalIP string, protocol string,
 	}
 
 	return false, nil
-}
-
-func sshPermissionCoversIP(perm types.IpPermission, ip net.IP) bool {
-	return portPermissionCoversIP(perm, ip, "tcp", 22)
 }
 
 func portPermissionCoversIP(perm types.IpPermission, ip net.IP, protocol string,
@@ -190,16 +180,7 @@ func cidrContainsIP(cidr string, ip net.IP) bool {
 	return ipNet.Contains(ip)
 }
 
-func CheckOrAddSshIngressRule(awsCfg aws.Config, sgId string) error {
-	ctx := context.Background()
-	externalIP, err := ExternalIP(ctx)
-	if err != nil {
-		return err
-	}
-	return EnsureSSHIngress(ctx, awsCfg, sgId, externalIP)
-}
-
-// EnsureSSHIngress allows TCP port 22 from the given public IP if needed.
+// EnsureSSHIngress allows the given public IP to reach the port used by ssh.Probe.
 func EnsureSSHIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP string) error {
 	ec2Client := ec2.NewFromConfig(awsCfg)
 	host, err := os.Hostname()
@@ -216,18 +197,6 @@ func EnsureSSHIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP s
 	}
 
 	return addSshIngressRule(ctx, host, externalIP, ec2Client, sgId)
-}
-
-// CheckOrAddVpnIngressRule allows WireGuard traffic from this host only.
-//
-// Deprecated: Use EnsureUDPIngress to prepare a caller-selected UDP port.
-func CheckOrAddVpnIngressRule(awsCfg aws.Config, sgId string) error {
-	ctx := context.Background()
-	externalIP, err := ExternalIP(ctx)
-	if err != nil {
-		return err
-	}
-	return EnsureUDPIngress(ctx, awsCfg, sgId, externalIP, vpn.WireGuardPort)
 }
 
 // EnsureUDPIngress allows the requested UDP port from the given public IP if needed.
@@ -247,10 +216,6 @@ func EnsureUDPIngress(ctx context.Context, awsCfg aws.Config, sgId, externalIP s
 	}
 
 	return addPortIngressRule(ctx, host, externalIP, "udp", int32(port), fmt.Sprintf("UDP port %d", port), ec2Client, sgId)
-}
-
-func GetDefaultSecurityGroupIdWithClient(ec2Client *ec2.Client) (string, error) {
-	return GetDefaultSecurityGroupID(context.Background(), ec2Client)
 }
 
 // GetDefaultSecurityGroupID finds the effective default security group.
@@ -314,23 +279,13 @@ func GetDefaultSecurityGroupID(ctx context.Context, ec2Client *ec2.Client) (stri
 	return sgId, nil
 }
 
-type LookupVpcSgsSg struct {
-	Id   string
-	Name string
-}
-
 type LookupVpcSgsVpc struct {
-	Id      string
 	Default bool
-	Sgs     map[string]*LookupVpcSgsSg
+	Sgs     map[string]string
 }
 
 type LookupVpcSgsResult struct {
 	Vpcs map[string]*LookupVpcSgsVpc
-}
-
-func LookupVpcSecurityGroups(awsCfg aws.Config) (LookupVpcSgsResult, error) {
-	return LookupVpcSecurityGroupsWithContext(context.Background(), awsCfg)
 }
 
 // LookupVpcSecurityGroupsWithContext lists regional VPCs and their security groups.
@@ -354,12 +309,10 @@ func LookupVpcSecurityGroupsWithContext(ctx context.Context, awsCfg aws.Config) 
 			return lookupVpcSgsResult, err
 		}
 		for _, vpc := range page.Vpcs {
-			vpcResult := &LookupVpcSgsVpc{
-				Id:      aws.ToString(vpc.VpcId),
+			lookupVpcSgsResult.Vpcs[aws.ToString(vpc.VpcId)] = &LookupVpcSgsVpc{
 				Default: aws.ToBool(vpc.IsDefault),
-				Sgs:     make(map[string]*LookupVpcSgsSg),
+				Sgs:     make(map[string]string),
 			}
-			lookupVpcSgsResult.Vpcs[vpcResult.Id] = vpcResult
 		}
 		if token := aws.ToString(page.NextToken); token != "" {
 			if vpcTokens[token] {
@@ -385,11 +338,7 @@ func LookupVpcSecurityGroupsWithContext(ctx context.Context, awsCfg aws.Config) 
 				// This VPC may have been created since DescribeVpcs.
 				continue
 			}
-			sgResult := &LookupVpcSgsSg{
-				Id:   aws.ToString(sg.GroupId),
-				Name: aws.ToString(sg.GroupName),
-			}
-			vpc.Sgs[sgResult.Id] = sgResult
+			vpc.Sgs[aws.ToString(sg.GroupId)] = aws.ToString(sg.GroupName)
 		}
 		if token := aws.ToString(page.NextToken); token != "" {
 			if groupTokens[token] {
@@ -400,133 +349,6 @@ func LookupVpcSecurityGroupsWithContext(ctx context.Context, awsCfg aws.Config) 
 	}
 
 	return lookupVpcSgsResult, ctx.Err()
-}
-
-type subnetCandidate struct {
-	subnetId                string
-	defaultForAz            bool
-	mapPublicIpOnLaunch     bool
-	availableIpAddressCount int32
-}
-
-func getVpcIdFromSecurityGroup(ctx context.Context, ec2Client *ec2.Client,
-	sgId string) (string, error) {
-
-	descIn := &ec2.DescribeSecurityGroupsInput{
-		GroupIds: []string{sgId},
-	}
-	descOut, err := ec2Client.DescribeSecurityGroups(ctx, descIn)
-	if err != nil {
-		return "", err
-	}
-	if len(descOut.SecurityGroups) != 1 {
-		return "", fmt.Errorf("expected 1 security group for %v, got %v",
-			sgId, len(descOut.SecurityGroups))
-	}
-
-	return aws.ToString(descOut.SecurityGroups[0].VpcId), nil
-}
-
-func getSubnetIdsByAzForSecurityGroup(ctx context.Context,
-	ec2Client *ec2.Client, sgId string) (map[string]string, error) {
-
-	vpcId, err := getVpcIdFromSecurityGroup(ctx, ec2Client, sgId)
-	if err != nil {
-		return nil, err
-	}
-	if vpcId == "" {
-		return nil, fmt.Errorf("security group %v is not associated with a VPC",
-			sgId)
-	}
-
-	dryRun := false
-	descIn := &ec2.DescribeSubnetsInput{
-		DryRun: &dryRun,
-		Filters: []types.Filter{
-			{
-				Name:   aws.String("vpc-id"),
-				Values: []string{vpcId},
-			},
-			{
-				Name:   aws.String("state"),
-				Values: []string{"available"},
-			},
-		},
-	}
-	descOut, err := ec2Client.DescribeSubnets(ctx, descIn)
-	if err != nil {
-		return nil, err
-	}
-
-	subnetsByAz := make(map[string]subnetCandidate)
-	for _, subnet := range descOut.Subnets {
-		azName := aws.ToString(subnet.AvailabilityZone)
-		subnetId := aws.ToString(subnet.SubnetId)
-		if azName == "" || subnetId == "" {
-			continue
-		}
-
-		candidate := subnetCandidate{
-			subnetId:                subnetId,
-			defaultForAz:            aws.ToBool(subnet.DefaultForAz),
-			mapPublicIpOnLaunch:     aws.ToBool(subnet.MapPublicIpOnLaunch),
-			availableIpAddressCount: aws.ToInt32(subnet.AvailableIpAddressCount),
-		}
-		existing, ok := subnetsByAz[azName]
-		if !ok || isBetterSubnetCandidate(candidate, existing) {
-			subnetsByAz[azName] = candidate
-		}
-	}
-
-	if len(subnetsByAz) == 0 {
-		return nil, fmt.Errorf("could not find available subnets in VPC %v for security group %v",
-			vpcId, sgId)
-	}
-
-	subnetIdsByAz := make(map[string]string, len(subnetsByAz))
-	for azName, subnet := range subnetsByAz {
-		subnetIdsByAz[azName] = subnet.subnetId
-	}
-
-	return subnetIdsByAz, nil
-}
-
-func isBetterSubnetCandidate(candidate subnetCandidate,
-	existing subnetCandidate) bool {
-
-	if candidate.defaultForAz != existing.defaultForAz {
-		return candidate.defaultForAz
-	}
-	if candidate.mapPublicIpOnLaunch != existing.mapPublicIpOnLaunch {
-		return candidate.mapPublicIpOnLaunch
-	}
-
-	return candidate.availableIpAddressCount > existing.availableIpAddressCount
-}
-
-func GetAzNameFromSubnetId(ec2Client *ec2.Client, azMap map[string]string,
-	subnetId string) (string, error) {
-
-	azName, ok := azMap[subnetId]
-	if ok {
-		return azName, nil
-	}
-
-	dryRun := false
-	descIn := &ec2.DescribeSubnetsInput{
-		DryRun: &dryRun,
-	}
-	ctx := context.Background()
-	descOut, err := ec2Client.DescribeSubnets(ctx, descIn)
-	if err != nil {
-		return "", err
-	}
-
-	for _, subnet := range descOut.Subnets {
-		azMap[*subnet.SubnetId] = *subnet.AvailabilityZone
-	}
-
-	return azMap[subnetId], nil
 }
 
 // LookupSubnetAZs looks up the availability zones of the requested subnets in
@@ -558,24 +380,4 @@ func LookupSubnetAZs(ctx context.Context, cfg aws.Config, subnetIDs []string) (m
 		}
 	}
 	return zones, ctx.Err()
-}
-
-func getSubnetIdFromAzName(ec2Client *ec2.Client, azName string) (string, error) {
-	dryRun := false
-	descIn := &ec2.DescribeSubnetsInput{
-		DryRun: &dryRun,
-	}
-	ctx := context.Background()
-	descOut, err := ec2Client.DescribeSubnets(ctx, descIn)
-	if err != nil {
-		return "", err
-	}
-
-	for _, subnet := range descOut.Subnets {
-		if azName == *subnet.AvailabilityZone {
-			return *subnet.SubnetId, nil
-		}
-	}
-
-	return "", fmt.Errorf("Could not find subnet for az:%v", azName)
 }

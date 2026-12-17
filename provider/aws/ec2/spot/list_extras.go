@@ -63,7 +63,7 @@ func (*Provider) ListExtras(ctx context.Context, region provider.RegionID, args 
 			}
 			fmt.Fprintln(&out)
 			for _, groupID := range slices.Sorted(maps.Keys(vpc.Sgs)) {
-				fmt.Fprintf(&out, "    Security group: %s  %s\n", groupID, vpc.Sgs[groupID].Name)
+				fmt.Fprintf(&out, "    Security group: %s  %s\n", groupID, vpc.Sgs[groupID])
 			}
 		}
 	}

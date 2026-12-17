@@ -361,7 +361,6 @@ type launchResult struct {
 	InstanceType types.InstanceType
 	ImageId      string
 	Os           spotsh.OperatingSystem
-	SgId         string
 }
 
 func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Client, keyName string) (string, error) {
@@ -412,7 +411,6 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 			return "", err
 		}
 	}
-	result.SgId = sgId
 	launchTemplateName := providerec2.DefaultTagPrefix + "-lt"
 	descInput := &ec2.DescribeLaunchTemplatesInput{
 		LaunchTemplateNames: []string{launchTemplateName},
@@ -509,8 +507,7 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 	ec2Client *ec2.Client, templateId string, launchArgs *LaunchArgs,
 	result *launchResult) error {
 
-	overrides, err := getFleetLaunchTemplateOverrides(ctx, awsCfg,
-		launchArgs, result.SgId)
+	overrides, err := getFleetLaunchTemplateOverrides(ctx, awsCfg, launchArgs)
 	if err != nil {
 		return err
 	}
@@ -569,8 +566,7 @@ type fleetLaunchCandidate struct {
 }
 
 func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
-	launchArgs *LaunchArgs,
-	sgId string) ([]types.FleetLaunchTemplateOverridesRequest, error) {
+	launchArgs *LaunchArgs) ([]types.FleetLaunchTemplateOverridesRequest, error) {
 
 	spotPriceResult, err := lookupLaunchPrices(ctx, awsCfg, launchArgs.InstanceTypes)
 	if err != nil {
@@ -580,13 +576,8 @@ func getFleetLaunchTemplateOverrides(ctx context.Context, awsCfg aws.Config,
 
 	overrides := buildFleetLaunchTemplateOverrides(launchArgs.InstanceTypes, launchArgs.AzNames, spotPriceResult)
 	if len(overrides) == 0 {
-		azConstraint := ""
-		if len(launchArgs.AzNames) > 0 {
-			azConstraint = fmt.Sprintf(" constrained to availability zones %v",
-				launchArgs.AzNames)
-		}
-		return nil, fmt.Errorf("could not find any launchable spot capacity pools in %v for instance types %v in security group %v's VPC%v; no AZ had current spot price data, current instance type offering, and an available subnet",
-			awsCfg.Region, launchArgs.InstanceTypes, sgId, azConstraint)
+		return nil, fmt.Errorf("no Spot prices in %s for instance types %v in the requested availability zones %v",
+			awsCfg.Region, launchArgs.InstanceTypes, launchArgs.AzNames)
 	}
 
 	return overrides, nil

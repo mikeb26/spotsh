@@ -39,7 +39,7 @@ func TestLookupVpcSecurityGroupsOffline(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
-			result, err := LookupVpcSecurityGroups(cfg)
+			result, err := LookupVpcSecurityGroupsWithContext(t.Context(), cfg)
 			switch mode {
 			case "denied":
 				if !isRegionalImageDenied(err) {
@@ -51,8 +51,8 @@ func TestLookupVpcSecurityGroupsOffline(t *testing.T) {
 				}
 			default:
 				want := LookupVpcSgsResult{Vpcs: map[string]*LookupVpcSgsVpc{
-					"vpc-first":  {Id: "vpc-first", Default: true, Sgs: map[string]*LookupVpcSgsSg{"sg-first": {Id: "sg-first", Name: "default"}}},
-					"vpc-second": {Id: "vpc-second", Sgs: map[string]*LookupVpcSgsSg{"sg-second": {Id: "sg-second", Name: "work"}}},
+					"vpc-first":  {Default: true, Sgs: map[string]string{"sg-first": "default"}},
+					"vpc-second": {Sgs: map[string]string{"sg-second": "work"}},
 				}}
 				if err != nil || !reflect.DeepEqual(result, want) {
 					t.Fatalf("VPC inventory = %+v, %v, want %+v", result, err, want)

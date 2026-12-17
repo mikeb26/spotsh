@@ -95,7 +95,7 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, &LaunchArgs{InstanceTypes: iTypes}, "sg-test")
+	overrides, err := getFleetLaunchTemplateOverrides(ctx, cfg, &LaunchArgs{InstanceTypes: iTypes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,11 @@ func TestSpotRegionalPricesOffline(t *testing.T) {
 		overrides[1].InstanceType != iTypes[1] || aws.ToString(overrides[1].AvailabilityZone) != xlarge.AzName ||
 		overrides[2].InstanceType != iTypes[0] || aws.ToString(overrides[2].AvailabilityZone) != "me-south-1a" {
 		t.Errorf("Fleet candidates differ from reported prices: %+v", overrides)
+	}
+
+	args := &LaunchArgs{InstanceTypes: iTypes, AzNames: []string{"me-south-1c"}}
+	if _, err := getFleetLaunchTemplateOverrides(ctx, cfg, args); err == nil || !strings.Contains(err.Error(), "me-south-1c") {
+		t.Errorf("Fleet candidate error = %v, want the zone without quotes", err)
 	}
 }
 

@@ -14,9 +14,12 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
+	"github.com/mikeb26/spotsh/ssh"
 )
 
 func TestSshPermissionCoversIP(t *testing.T) {
+	const httpPort = 80
+	const rangeStart, rangeEnd = 20, 30
 	tests := []struct {
 		name string
 		perm ec2types.IpPermission
@@ -27,8 +30,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			name: "ipv4 covered by broader ssh cidr",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(22),
-				ToPort:     awssdk.Int32(22),
+				FromPort:   awssdk.Int32(ssh.DefaultPort),
+				ToPort:     awssdk.Int32(ssh.DefaultPort),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.0/24")},
 				},
@@ -40,8 +43,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			name: "ipv4 not covered by ssh cidr",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(22),
-				ToPort:     awssdk.Int32(22),
+				FromPort:   awssdk.Int32(ssh.DefaultPort),
+				ToPort:     awssdk.Int32(ssh.DefaultPort),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.0/24")},
 				},
@@ -53,8 +56,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			name: "non-ssh cidr does not count",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(80),
-				ToPort:     awssdk.Int32(80),
+				FromPort:   awssdk.Int32(httpPort),
+				ToPort:     awssdk.Int32(httpPort),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.0/24")},
 				},
@@ -66,8 +69,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			name: "port range containing ssh counts",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(20),
-				ToPort:     awssdk.Int32(30),
+				FromPort:   awssdk.Int32(rangeStart),
+				ToPort:     awssdk.Int32(rangeEnd),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.0/24")},
 				},
@@ -90,8 +93,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			name: "ipv6 covered by ssh cidr",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(22),
-				ToPort:     awssdk.Int32(22),
+				FromPort:   awssdk.Int32(ssh.DefaultPort),
+				ToPort:     awssdk.Int32(ssh.DefaultPort),
 				Ipv6Ranges: []ec2types.Ipv6Range{
 					{CidrIpv6: awssdk.String("2001:db8::/64")},
 				},
@@ -107,8 +110,8 @@ func TestSshPermissionCoversIP(t *testing.T) {
 			if ip == nil {
 				t.Fatalf("failed to parse test IP %q", tt.ip)
 			}
-			if got := sshPermissionCoversIP(tt.perm, ip); got != tt.want {
-				t.Fatalf("sshPermissionCoversIP() = %v, want %v", got, tt.want)
+			if got := portPermissionCoversIP(tt.perm, ip, "tcp", ssh.DefaultPort); got != tt.want {
+				t.Fatalf("portPermissionCoversIP() = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -142,8 +145,8 @@ func TestUDPPermissionCoversIP(t *testing.T) {
 			name: "tcp ssh rule does not allow the UDP port",
 			perm: ec2types.IpPermission{
 				IpProtocol: awssdk.String("tcp"),
-				FromPort:   awssdk.Int32(22),
-				ToPort:     awssdk.Int32(22),
+				FromPort:   awssdk.Int32(ssh.DefaultPort),
+				ToPort:     awssdk.Int32(ssh.DefaultPort),
 				IpRanges: []ec2types.IpRange{
 					{CidrIp: awssdk.String("203.0.113.42/32")},
 				},
@@ -175,7 +178,7 @@ func TestGetDefaultSecurityGroupId(t *testing.T) {
 	awsCfg := awstest.LoadConfigOrSkip(t)
 
 	ec2Client := ec2.NewFromConfig(awsCfg)
-	sgId, err := GetDefaultSecurityGroupIdWithClient(ec2Client)
+	sgId, err := GetDefaultSecurityGroupID(t.Context(), ec2Client)
 	if err != nil {
 		t.Fatalf("failed to get default security group id: %v", err)
 	}
@@ -188,24 +191,18 @@ func TestGetDefaultSecurityGroupId(t *testing.T) {
 func TestLookupVpcSecurityGroups(t *testing.T) {
 	awsCfg := awstest.LoadConfigOrSkip(t)
 
-	result, err := LookupVpcSecurityGroups(awsCfg)
+	result, err := LookupVpcSecurityGroupsWithContext(t.Context(), awsCfg)
 	if err != nil {
 		t.Fatalf("failed to lookup security groups: %v", err)
 	}
 
 	for vpcId, vpc := range result.Vpcs {
-		if vpcId != vpc.Id {
-			t.Errorf("Unexpected VpcId %v vs %v", vpcId, vpc.Id)
-		}
 		if !strings.Contains(vpcId, "vpc-") {
 			t.Fatalf("lookup returned unexpected vpc id: %v", vpcId)
 		}
-		for sgId, sg := range vpc.Sgs {
-			if sgId != sg.Id {
-				t.Errorf("vpc %v: Unexpected SgId %v vs %v", vpcId, sgId, sg.Id)
-			}
+		for sgId := range vpc.Sgs {
 			if !strings.Contains(sgId, "sg-") {
-				t.Fatalf("lookup returned unexpected sg id id: %v", sgId)
+				t.Fatalf("lookup returned unexpected sg id: %v", sgId)
 			}
 		}
 	}

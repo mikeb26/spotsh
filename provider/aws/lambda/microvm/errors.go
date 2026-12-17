@@ -35,4 +35,8 @@ var (
 	errListArgsType           = errors.New("MicroVM inventory accepts no provider-specific list arguments")
 	errPriceArgsType          = errors.New("MicroVM pricing accepts no provider-specific price arguments")
 	errInvalidSSHIdentity     = errors.New("SSH identity is not a regular file")
+	errInvalidBridgeEndpoint  = errors.New("Lambda returned an invalid HTTPS endpoint")
+	errSSHAuthToken           = errors.New("Lambda failed to issue an SSH authentication token")
+	errEmptySSHAuthToken      = errors.New("Lambda returned an empty SSH authentication token")
+	errSSHBridgeConnection    = errors.New("could not establish the authenticated TLS WebSocket")
 )

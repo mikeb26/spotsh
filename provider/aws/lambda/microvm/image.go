@@ -39,6 +39,10 @@ type Image struct {
 	name          string
 	state         types.MicrovmImageState
 	activeVersion string
+	maxBytes      uint64
+	maxErr        error
+	usedBytes     uint64
+	usedErr       error
 }
 
 func newImage(client *lambdamicrovms.Client, id spotsh.ImageID, owner spotsh.ImageOwner, name *string, state types.MicrovmImageState, activeVersion *string) *Image {
@@ -85,6 +89,38 @@ func (image *Image) Destroy(ctx context.Context) error {
 		return fmt.Errorf("delete MicroVM image: %w", err)
 	}
 	return nil
+}
+
+// ListImages returns the account's MicroVM images in the specified region.
+func (*Provider) ListImages(ctx context.Context, region provider.RegionID) ([]spotsh.Image, error) {
+	cfg, err := regionalConfig(ctx, region)
+	if err != nil {
+		return nil, err
+	}
+	images, err := listImages(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	var result []spotsh.Image
+	for _, image := range images {
+		image.loadCapacities(ctx)
+		result = append(result, image)
+	}
+	return result, nil
+}
+
+// LookupImage returns an exact MicroVM image visible in the specified region.
+func (*Provider) LookupImage(ctx context.Context, region provider.RegionID, id spotsh.ImageID) (spotsh.Image, error) {
+	cfg, err := regionalConfig(ctx, region)
+	if err != nil {
+		return nil, err
+	}
+	image, err := lookupImage(ctx, cfg, id)
+	if err != nil {
+		return nil, err
+	}
+	image.loadCapacities(ctx)
+	return image, nil
 }
 
 type imagePaginationTokens map[string]struct{}

@@ -153,13 +153,13 @@ func TestMicroVMLaunchConcurrentCustomBuildOffline(t *testing.T) {
 	p := New()
 	saveImageSettings(t, p, settings{Images: map[provider.RegionID]string{testRegion: testOwnedImage}})
 	type result struct {
-		inst *Instance
+		inst spotsh.Instance
 		err  error
 	}
 	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			inst, err := p.launch(ctx, testRegion, spotsh.InstanceLaunchOptions{}, args)
+			inst, err := p.Launch(ctx, testRegion, spotsh.InstanceLaunchOptions{}, args)
 			results <- result{inst, err}
 		}()
 	}
@@ -205,7 +205,7 @@ func TestMicroVMLaunchBuildFailureOffline(t *testing.T) {
 				build.serve(w, req)
 			}
 			localLambda(t, api.serve)
-			inst, err := New().launch(ctx, testRegion, spotsh.InstanceLaunchOptions{}, nil)
+			inst, err := New().Launch(ctx, testRegion, spotsh.InstanceLaunchOptions{}, nil)
 			if inst != nil || api.runs.Load() != 0 {
 				t.Fatalf("launch after %s build = %+v, %v, runs = %d", name, inst, err, api.runs.Load())
 			}
@@ -262,7 +262,7 @@ func TestMicroVMLaunchStartupOffline(t *testing.T) {
 				}
 			})
 			var defaults *LaunchArgs
-			inst, err := New().launch(ctx, testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, defaults)
+			inst, err := New().Launch(ctx, testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, defaults)
 			checkLaunchResult(t, inst, err, tc.wantError)
 			state, stateErr := inst.State()
 			if stateErr != nil || state != tc.state {
@@ -299,7 +299,7 @@ func TestMicroVMLaunchImmediateResponseOffline(t *testing.T) {
 				}
 				api.serve(w, req)
 			})
-			inst, err := New().launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, nil)
+			inst, err := New().Launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, nil)
 			if tc.wantErr == nil {
 				checkLaunchResult(t, inst, err, tc.stateReason)
 				checkLaunchRecords(t, "mvm-1")
@@ -354,7 +354,7 @@ func TestMicroVMLaunchRegistrationRollbackOffline(t *testing.T) {
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			inst, err := New().launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, nil)
+			inst, err := New().Launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{ImageID: testSharedImage}, nil)
 			checkLaunchResult(t, inst, err, tc.wantError)
 			if !errors.Is(err, os.ErrExist) || terminated.Load() != 1 {
 				t.Errorf("failed launch = %v, rollback termination requests = %d", err, terminated.Load())
@@ -379,13 +379,13 @@ func TestMicroVMLaunchArgumentMismatchOffline(t *testing.T) {
 		t.Errorf("unexpected launch request %s %s", req.Method, req.URL.Path)
 		w.WriteHeader(http.StatusBadRequest)
 	})
-	inst, err := New().launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{}, foreignLaunchArgs{})
+	inst, err := New().Launch(t.Context(), testRegion, spotsh.InstanceLaunchOptions{}, foreignLaunchArgs{})
 	if inst != nil || !errors.Is(err, errLaunchArgsType) || requests.Load() != 0 {
 		t.Fatalf("launch with foreign arguments = %+v, %v, requests = %d", inst, err, requests.Load())
 	}
 }
 
-func checkLaunchResult(t *testing.T, inst *Instance, err error, wantError string) {
+func checkLaunchResult(t *testing.T, inst spotsh.Instance, err error, wantError string) {
 	t.Helper()
 	if inst == nil || inst.ID() != "mvm-1" {
 		t.Fatalf("launch instance = %+v, %v", inst, err)

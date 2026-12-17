@@ -30,7 +30,9 @@ const (
 	rollbackTimeout = 15 * time.Second
 )
 
-func (p *Provider) launch(ctx context.Context, region provider.RegionID, opts spotsh.InstanceLaunchOptions, args provider.LaunchArgs) (*Instance, error) {
+// Launch starts a MicroVM and registers its identity before confirming startup.
+// The selected image determines the guest OS.
+func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts spotsh.InstanceLaunchOptions, args provider.LaunchArgs) (spotsh.Instance, error) {
 	var archive string
 	if args != nil {
 		overrides, ok := args.(*LaunchArgs)

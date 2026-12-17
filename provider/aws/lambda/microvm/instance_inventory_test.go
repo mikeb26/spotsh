@@ -89,7 +89,7 @@ func TestMicroVMInstanceInventoryOffline(t *testing.T) {
 	}
 
 	p := New()
-	instances, err := p.listInstances(t.Context(), testRegion)
+	instances, err := p.ListInstances(t.Context(), testRegion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestMicroVMInstanceInventoryOffline(t *testing.T) {
 	}
 
 	denyRead.Store(true)
-	instances, err = p.listInstances(t.Context(), testRegion)
+	instances, err = p.ListInstances(t.Context(), testRegion)
 	if instances != nil || !apiErrorIs(err, "AccessDeniedException") || !strings.Contains(err.Error(), "mvm-missing") {
 		t.Fatalf("failed discovery = %v, %v", instances, err)
 	}
@@ -160,14 +160,14 @@ func TestMicroVMInstanceLookupOffline(t *testing.T) {
 	}
 	p := New()
 	ctx := t.Context()
-	inst, err := p.lookupInstance(ctx, testRegion, "mvm-selected")
+	inst, err := p.LookupInstance(ctx, testRegion, "mvm-selected")
 	if err != nil || inst == nil || inst.ID() != "mvm-selected" || inst.SourceImageID() != testOwnedImage {
 		t.Fatalf("exact lookup = %v, %v", inst, err)
 	}
 	if state, err := inst.State(); state != spotsh.InstanceStateSuspending || err != nil {
 		t.Errorf("exact lookup state = %q, %v", state, err)
 	}
-	if inst, err := p.lookupInstance(ctx, testRegion, "mvm-foreign"); inst != nil || !apiErrorIs(err, "ResourceNotFoundException") {
+	if inst, err := p.LookupInstance(ctx, testRegion, "mvm-foreign"); inst != nil || !apiErrorIs(err, "ResourceNotFoundException") {
 		t.Errorf("foreign lookup = %v, %v", inst, err)
 	}
 	if _, err := os.Stat(foreign); err != nil {
@@ -175,30 +175,30 @@ func TestMicroVMInstanceLookupOffline(t *testing.T) {
 	}
 
 	for _, id := range []spotsh.InstanceID{"mvm-unmanaged", "mvm-link", "mvm-file"} {
-		if inst, err := p.lookupInstance(ctx, testRegion, id); inst != nil || !errors.Is(err, errUnmanagedInstance) {
+		if inst, err := p.LookupInstance(ctx, testRegion, id); inst != nil || !errors.Is(err, errUnmanagedInstance) {
 			t.Errorf("unmanaged lookup for %q = %v, %v", id, inst, err)
 		}
 	}
 	for _, id := range []spotsh.InstanceID{"", "../mvm-selected", "some/id", "mvm-selected\\"} {
-		if inst, err := p.lookupInstance(ctx, testRegion, id); inst != nil || !errors.Is(err, errInvalidInstanceID) {
+		if inst, err := p.LookupInstance(ctx, testRegion, id); inst != nil || !errors.Is(err, errInvalidInstanceID) {
 			t.Errorf("invalid lookup for %q = %v, %v", id, inst, err)
 		}
 	}
-	if inst, err := p.lookupInstance(ctx, "../us-east-1", "mvm-selected"); inst != nil || err == nil {
+	if inst, err := p.LookupInstance(ctx, "../us-east-1", "mvm-selected"); inst != nil || err == nil {
 		t.Errorf("lookup in invalid region = %v, %v", inst, err)
 	}
-	if instances, err := p.listInstances(ctx, testWest); len(instances) != 0 || err != nil {
+	if instances, err := p.ListInstances(ctx, testWest); len(instances) != 0 || err != nil {
 		t.Errorf("list with no records = %v, %v", instances, err)
 	}
-	if instances, err := p.listInstances(ctx, "../us-east-1"); instances != nil || err == nil {
+	if instances, err := p.ListInstances(ctx, "../us-east-1"); instances != nil || err == nil {
 		t.Errorf("list in invalid region = %v, %v", instances, err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if instances, err := p.listInstances(canceled, testRegion); instances != nil || !errors.Is(err, context.Canceled) {
+	if instances, err := p.ListInstances(canceled, testRegion); instances != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled list = %v, %v", instances, err)
 	}
-	if inst, err := p.lookupInstance(canceled, testRegion, "mvm-selected"); inst != nil || !errors.Is(err, context.Canceled) {
+	if inst, err := p.LookupInstance(canceled, testRegion, "mvm-selected"); inst != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled lookup = %v, %v", inst, err)
 	}
 	if n := requests.Load(); n != 2 {
@@ -217,7 +217,7 @@ func TestMicroVMInstanceMismatchedIDOffline(t *testing.T) {
 	}
 	localLambda(t, handler)
 	dir := newInstanceRecord(t, "mvm-local")
-	if instances, err := New().listInstances(t.Context(), testRegion); instances != nil || !errors.Is(err, errMismatchedInstanceID) {
+	if instances, err := New().ListInstances(t.Context(), testRegion); instances != nil || !errors.Is(err, errMismatchedInstanceID) {
 		t.Errorf("list with mismatched service ID = %v, %v", instances, err)
 	}
 	if _, err := os.Stat(dir); err != nil {

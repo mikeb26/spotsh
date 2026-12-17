@@ -13,11 +13,18 @@ import (
 	"io"
 	"sync"
 
+	"github.com/mikeb26/spotsh"
 	"github.com/mikeb26/spotsh/provider"
 )
 
 // ID identifies the Lambda MicroVM provider.
 const ID provider.ProviderID = "aws/lambda/microvm"
+
+var (
+	_ provider.Provider = (*Provider)(nil)
+	_ spotsh.Instance   = (*Instance)(nil)
+	_ spotsh.Image      = (*Image)(nil)
+)
 
 // Provider supplies the regional Lambda MicroVM operations.
 type Provider struct {

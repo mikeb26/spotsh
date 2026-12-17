@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/lambdamicrovms/types"
+
+	"github.com/mikeb26/spotsh"
 )
 
 const (
@@ -23,14 +25,14 @@ const (
 	lifecycleIdentity = "test identity"
 )
 
-func lifecycleInstance(t *testing.T, handler http.HandlerFunc) (*Instance, string) {
+func lifecycleInstance(t *testing.T, handler http.HandlerFunc) (spotsh.Instance, string) {
 	t.Helper()
 	localLambda(t, handler)
 	key := filepath.Join(newInstanceRecord(t, lifecycleVM), "identity")
 	if err := os.WriteFile(key, []byte(lifecycleIdentity), 0600); err != nil {
 		t.Fatal(err)
 	}
-	inst, err := New().lookupInstance(t.Context(), testRegion, lifecycleVM)
+	inst, err := New().LookupInstance(t.Context(), testRegion, lifecycleVM)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -46,7 +46,11 @@ func managedInstanceDir(region provider.RegionID, id spotsh.InstanceID) (string,
 	return dir, err
 }
 
-func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([]*Instance, error) {
+// ListInstances checks each locally managed MicroVM in the requested region.
+// Lambda lacks per-instance tags. ListMicrovms can include unrelated launches of
+// the same image, so the SSH key directories identify which IDs to check.
+// GetMicrovm supplies the current state even if the key itself is missing.
+func (*Provider) ListInstances(ctx context.Context, region provider.RegionID) ([]spotsh.Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -66,7 +70,7 @@ func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([
 		return nil, err
 	}
 	client := lambdamicrovms.NewFromConfig(cfg)
-	var instances []*Instance
+	var instances []spotsh.Instance
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -100,7 +104,8 @@ func (*Provider) listInstances(ctx context.Context, region provider.RegionID) ([
 	return instances, nil
 }
 
-func (*Provider) lookupInstance(ctx context.Context, region provider.RegionID, id spotsh.InstanceID) (*Instance, error) {
+// LookupInstance retrieves one managed MicroVM by its exact ID.
+func (*Provider) LookupInstance(ctx context.Context, region provider.RegionID, id spotsh.InstanceID) (spotsh.Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

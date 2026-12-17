@@ -18,7 +18,7 @@ func TestLookupKeys(t *testing.T) {
 	ctx := context.Background()
 	awsCfg := awstest.LoadConfigOrSkip(t)
 
-	haveDefaultKey, err := HaveDefaultKeyPair(ctx, awsCfg)
+	haveDefaultKey, err := HaveDefaultKeyPair(awsCfg)
 	if err != nil {
 		t.Fatalf("failed to test for default keypair: %v", err)
 	}
@@ -30,20 +30,17 @@ func TestLookupKeys(t *testing.T) {
 		}
 	}
 
-	keyResults, err := LookupKeys(awsCfg)
+	keyResults, err := LookupKeysWithContext(ctx, awsCfg)
 	if err != nil {
 		t.Fatalf("failed to lookup keys: %v", err)
 	}
 
-	defaultKeyPath, err := GetLocalDefaultKeyFile(awsCfg)
+	defaultKeyPath, err := defaultKeyFile(awsCfg)
 	if err != nil {
 		t.Fatalf("failed to get default key file: %v", err)
 	}
 	foundSpotShKeyfile := false
 	for keyId, key := range keyResults.Keys {
-		if keyId != key.Id {
-			t.Errorf("Unexpected KeyId %v vs %v", keyId, key.Id)
-		}
 		if !strings.Contains(keyId, "key-") {
 			t.Fatalf("lookup returned unexpected key id: %v", keyId)
 		}

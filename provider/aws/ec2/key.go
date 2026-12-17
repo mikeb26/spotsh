@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -69,7 +68,7 @@ func CreateDefaultKeyPair(ctx context.Context, awsCfg aws.Config,
 		return err
 	}
 	localKeyFile := filepath.Join(sshRootDir, keyName)
-	err = ioutil.WriteFile(localKeyFile, []byte(*createKeyOutput.KeyMaterial),
+	err = os.WriteFile(localKeyFile, []byte(*createKeyOutput.KeyMaterial),
 		0400)
 	if err != nil {
 		return err
@@ -78,7 +77,7 @@ func CreateDefaultKeyPair(ctx context.Context, awsCfg aws.Config,
 	return nil
 }
 
-func GetLocalDefaultKeyFile(awsCfg aws.Config) (string, error) {
+func defaultKeyFile(awsCfg aws.Config) (string, error) {
 	sshRootDir, err := getSshRootDir()
 	if err != nil {
 		return "", err
@@ -88,13 +87,11 @@ func GetLocalDefaultKeyFile(awsCfg aws.Config) (string, error) {
 	return filepath.Join(sshRootDir, keyName), nil
 }
 
-func HaveDefaultKeyPair(ctx context.Context, awsCfg aws.Config) (bool, error) {
-	sshRootDir, err := getSshRootDir()
+func HaveDefaultKeyPair(awsCfg aws.Config) (bool, error) {
+	localKeyFile, err := defaultKeyFile(awsCfg)
 	if err != nil {
 		return false, err
 	}
-	keyName := GetDefaultKeyName(awsCfg)
-	localKeyFile := filepath.Join(sshRootDir, keyName)
 	_, err = os.Stat(localKeyFile)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -106,19 +103,12 @@ func HaveDefaultKeyPair(ctx context.Context, awsCfg aws.Config) (bool, error) {
 }
 
 type LookupKeyItem struct {
-	Id           string
 	Name         string
-	PublicKey    string
-	Fingerprint  string
 	LocalKeyFile string
 }
 
 type LookupKeysResult struct {
 	Keys map[string]*LookupKeyItem
-}
-
-func LookupKeys(awsCfg aws.Config) (LookupKeysResult, error) {
-	return LookupKeysWithContext(context.Background(), awsCfg)
 }
 
 // LookupKeysWithContext lists regional EC2 keys and matching local files.
@@ -143,92 +133,66 @@ func LookupKeysWithContext(ctx context.Context, awsCfg aws.Config) (LookupKeysRe
 		if err := ctx.Err(); err != nil {
 			return lookupKeysResult, err
 		}
-		keyItem := &LookupKeyItem{
-			Id:          aws.ToString(keypair.KeyPairId),
-			Name:        aws.ToString(keypair.KeyName),
-			PublicKey:   aws.ToString(keypair.PublicKey),
-			Fingerprint: aws.ToString(keypair.KeyFingerprint),
+		lookupKeysResult.Keys[aws.ToString(keypair.KeyPairId)] = &LookupKeyItem{
+			Name:         aws.ToString(keypair.KeyName),
+			LocalKeyFile: findMatchingKeyFile(aws.ToString(keypair.PublicKey)),
 		}
-		keyItem.LocalKeyFile, _ = findMatchingKeyFile(keyItem)
-
-		lookupKeysResult.Keys[keyItem.Id] = keyItem
 	}
 
 	return lookupKeysResult, nil
 }
 
-func findMatchingKeyFile(keyItem *LookupKeyItem) (string, error) {
-	pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(keyItem.PublicKey))
+// Local keys are optional. Skip unreadable files and keys we cannot use.
+func findMatchingKeyFile(authorizedKey string) string {
+	pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(authorizedKey))
 	if err != nil {
-		return "", fmt.Errorf("Failed to parse pub key for %v: %w",
-			keyItem.Name, err)
+		return ""
+	}
+	key, ok := pubKey.(ssh.CryptoPublicKey)
+	if !ok {
+		return ""
 	}
 
 	sshRootDir, err := getSshRootDir()
 	if err != nil {
-		return "", err
+		return ""
 	}
-	entries, err := ioutil.ReadDir(sshRootDir)
+	entries, err := os.ReadDir(sshRootDir)
 	if err != nil {
-		return "", err
+		return ""
 	}
 
+	want := key.CryptoPublicKey()
 	for _, entry := range entries {
 		keyFile := filepath.Join(sshRootDir, entry.Name())
-		match, err := isKeypair(keyFile, pubKey)
-		if err != nil || !match {
-			continue
-		} // else
-
-		return keyFile, nil
+		if isKeypair(keyFile, want) {
+			return keyFile
+		}
 	}
 
-	return "", nil
+	return ""
 }
 
-func isKeypair(privKeyPemFile string, sshPubKey2Test ssh.PublicKey) (bool, error) {
-	// for some reason the standard crypto library does not define these
-	// interfaces nor provide a helper utility function to enable conversion
-	// from the current anonymous interface returned as a private key
+func isKeypair(keyFile string, want crypto.PublicKey) bool {
 	type privateKey interface {
 		Public() crypto.PublicKey
-		Equal(x crypto.PrivateKey) bool
 	}
 	type publicKey interface {
-		Equal(x crypto.PublicKey) bool
+		Equal(crypto.PublicKey) bool
 	}
 
-	privKeyData, err := ioutil.ReadFile(privKeyPemFile)
+	data, err := os.ReadFile(keyFile)
 	if err != nil {
-		return false, fmt.Errorf("Could not read %v: %w", privKeyPemFile, err)
+		return false
 	}
-	rawPrivKey, err := ssh.ParseRawPrivateKey(privKeyData)
+	raw, err := ssh.ParseRawPrivateKey(data)
 	if err != nil {
-		return false, fmt.Errorf("Failed to parse %v: %w", privKeyPemFile, err)
+		return false
 	}
-
-	privKey, ok := rawPrivKey.(privateKey)
+	key, ok := raw.(privateKey)
 	if !ok {
-		return false, fmt.Errorf("Failed to convert rawPrivKey from %v into privKey",
-			privKeyPemFile)
+		return false
 	}
-	rawPubKey4PrivKey := privKey.Public()
-	pubKey4PrivKey, ok := rawPubKey4PrivKey.(publicKey)
-	if !ok {
-		return false, fmt.Errorf("Failed to convert rawPubKey4PrivKey from %v into pubKey4PrivKey",
-			privKeyPemFile)
-	}
-
-	sshCryptoPubKey2Test, ok := sshPubKey2Test.(ssh.CryptoPublicKey)
-	if !ok {
-		return false, errSSHKeyNotCryptoPublic
-	}
-
-	cryptoPubKey2Test := sshCryptoPubKey2Test.CryptoPublicKey()
-	pubKey2Test, ok := cryptoPubKey2Test.(publicKey)
-	if !ok {
-		return false, errPublicKeyNotComparable
-	}
-
-	return pubKey4PrivKey.Equal(pubKey2Test), nil
+	pub, ok := key.Public().(publicKey)
+	return ok && pub.Equal(want)
 }

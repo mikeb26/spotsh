@@ -368,7 +368,7 @@ func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Cli
 	if keyName != "" {
 		return keyName, nil
 	}
-	haveDefaultKey, err := providerec2.HaveDefaultKeyPair(ctx, awsCfg)
+	haveDefaultKey, err := providerec2.HaveDefaultKeyPair(awsCfg)
 	if err != nil {
 		return "", err
 	}

@@ -14,6 +14,4 @@ var (
 	errNegativeSnapshotSize    = errors.New("EC2 returned a negative snapshot size")
 	errNoDefaultVPC            = errors.New("Could not find default VPC")
 	errRepeatedPaginationToken = errors.New("EC2 repeated a pagination token")
-	errSSHKeyNotCryptoPublic   = errors.New("Failed to convert sshPubKey2Test into sshCryptoPubKey2Test")
-	errPublicKeyNotComparable  = errors.New("Failed to convert cryptoPubKey2Test to pubKey2Test")
 )

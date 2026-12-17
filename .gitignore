@@ -2,3 +2,4 @@
 /vendor
 /spotsh
 /unit-tests.xml
+/provider/aws/lambda/microvm/image/spotsh-microvm.zip

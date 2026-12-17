@@ -1,11 +1,24 @@
 export GO111MODULE=on
 export GOFLAGS=-mod=vendor
 
+MICROVM_DIR := provider/aws/lambda/microvm
+GUEST_DIR := $(MICROVM_DIR)/image
+GUEST_CMD := $(MICROVM_DIR)/cmd/microvm-guest
+GUEST_ARCHIVE := $(GUEST_DIR)/spotsh-microvm.zip
+GUEST_SOURCES := $(filter-out %_test.go,$(wildcard $(GUEST_CMD)/*.go))
+GUEST_SOURCES += $(MICROVM_DIR)/internal/ports/ports.go
+
 .PHONY: build
 build: cmd/spotsh
 
 cmd/spotsh: FORCE
 	CGO_ENABLED=0 go build -o spotsh cmd/spotsh/*.go
+
+.PHONY: microvm-archive
+microvm-archive: $(GUEST_ARCHIVE)
+
+$(GUEST_ARCHIVE): $(GUEST_SOURCES) $(GUEST_CMD) go.mod go.sum $(addprefix $(GUEST_DIR)/,Dockerfile.tmpl sshd_config sudo.sh build.sh compile.sh) | vendor
+	sh $(GUEST_DIR)/build.sh
 
 TESTPKGS=. ./provider/aws/...
 
@@ -28,7 +41,7 @@ cmd/spotsh/version.txt:
 
 .PHONY: clean
 clean:
-	rm -f spotsh unit-tests.xml
+	rm -f spotsh unit-tests.xml $(GUEST_ARCHIVE)
 
 .PHONY: deps
 deps:

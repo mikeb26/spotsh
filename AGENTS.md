@@ -30,6 +30,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 Prereqs:
 - Go: see `go.mod` (currently `go 1.25.0`).
 - This repo expects vendored dependencies (Makefile sets `GOFLAGS=-mod=vendor`).
+- The Makefile uses `zip` and Go 1.26.10 for the guest. The Go toolchain selector can download that version on first use.
 
 Common commands:
 - Vendor deps: `make vendor`

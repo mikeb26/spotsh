@@ -52,6 +52,7 @@ Common commands:
 The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may create/modify resources.
 
 - Minimal local unit tests only (no AWS calls):
+  - `go test -mod=vendor ./cmd/spotsh -run 'Test(BareMicroVM|MicroVM)'` exercises both registered adapters, MicroVM first use, reconnects, termination and inventory with local AWS fixtures. The subprocess tests disable release checks and record SSH and SCP arguments and exit status through `PATH`. Client handoff diagnostics go to stderr.
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh/...` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, VPN tests mock network, sudo, and AWS operations, and CLI report tests use fake providers and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/lambda/microvm` (region, settings, build resources, and image inventory tests use temporary config homes, fake credentials, and loopback endpoints for EC2, Lambda MicroVMs, STS, S3, and IAM).
   - Repeat the MicroVM recipe tests with `go test -mod=vendor -tags spotsh_prebuilt_guest ./provider/aws/lambda/microvm -run '^(TestGuestSourceContext|TestBundledGuestRecipe|TestRejectInvalidArchive|TestCustomRecipe)$'` after `make microvm-archive`.

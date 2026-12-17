@@ -204,6 +204,10 @@ func TestGuestHooksAndBinarySCP(t *testing.T) {
 		t.Fatalf("reading root login policy: %v: %s", err, out)
 	}
 	policy := strings.Split(string(out), "\n")
+	// OpenSSH 9.6p1 leaves a trailing space on the internal-sftp line in sshd -T.
+	for i, line := range policy {
+		policy[i] = strings.TrimSpace(line)
+	}
 	if !slices.Contains(policy, "listenaddress "+sshAddr) {
 		t.Fatalf("expected sshd to listen on %s", sshAddr)
 	}

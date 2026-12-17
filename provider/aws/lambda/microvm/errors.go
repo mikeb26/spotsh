@@ -31,5 +31,6 @@ var (
 	errInvalidInstanceID      = errors.New("invalid MicroVM ID")
 	errUnmanagedInstance      = errors.New("instance is not managed by spotsh")
 	errMismatchedInstanceID   = errors.New("Lambda returned a different MicroVM ID")
+	errLaunchArgsType         = errors.New("MicroVM launch requires *microvm.LaunchArgs")
 	errListArgsType           = errors.New("MicroVM inventory accepts no provider-specific list arguments")
 )

@@ -17,7 +17,9 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 - `provider/aws/region.go` provides the default AWS region list. Use `ListRegions` for aggregate queries and `EnabledRegions` for validation or service-specific availability checks. Pass concrete region IDs to `provider.QueryRegions` for concurrent reports.
 - `provider/aws/lambda/microvm/` owns Lambda MicroVM regional discovery and settings in `providers/aws/lambda/microvm.json` under `config.Dir()`. Discovery probes managed images in account-enabled regions and works without local instance records.
 - `provider/aws/lambda/microvm/cmd/microvm-guest/` runs the Lambda MicroVM guest. The Amazon Linux 2023 runtime files live in `provider/aws/lambda/microvm/image/`. The lifecycle listener checks the WebSocket bridge for readiness. The run hook installs the per-VM login key, generates host keys after restore, and starts loopback OpenSSH. The `/ssh` route forwards binary WebSocket traffic to OpenSSH.
+- The guest lives under the MicroVM provider so both can import [`internal/ports`](provider/aws/lambda/microvm/internal/ports/ports.go). The guest source ZIP includes this package. Keep the Dockerfile arguments and manual build example in `provider/aws/lambda/microvm/image/` in sync. The guest passes the loopback port to sshd with `-p`.
 - Lambda MicroVMs set `no_new_privs`. The built-in guest's `/usr/bin/sudo` only prints a warning and exits with status 1.
+- MicroVM guest recipes use a source-build archive by default. Run `make microvm-archive` with `zip` and the Go 1.26.10 guest toolchain to generate `provider/aws/lambda/microvm/image/spotsh-microvm.zip` with a static Linux ARM64 guest. Build with `-tags spotsh_prebuilt_guest` to embed the generated archive. Both build modes use the same source-derived recipe identity.
 - `provider/aws/ec2/` handles AMIs, key pairs, and VPC security groups. Regional networking inventory pages through VPCs and security groups and can look up the AZs for a batch of subnet IDs.
 - `provider/aws/ec2/spot/` handles typed Spot launches through EC2 Fleet, spot instances, direct SSH and UDP preparation, regional pricing, account-enabled region selection, and a typed settings editor with a fallback to the legacy preferences file. Use `Provider.RegionalPrices` to query one concrete region and inherit saved instance types when none are provided.
 - Spot's `Provider.ListExtras` formats regional key pairs and VPCs selected by `*spot.ListArgs`. Spot instances returned by one `ListInstances` call share a lazy batch for `Instance.Details`. The batch caches the first lookup's results and errors, including cancellation. Call `ListInstances` again to start a fresh batch. `InventoryEnrichmentError` can accompany usable details after a query fails. Incomplete managed-instance discovery returns an error without results.
@@ -30,7 +32,7 @@ Spot Shell (spotsh) is a Go CLI that launches and connects to an AWS EC2 **spot*
 Prereqs:
 - Go: see `go.mod` (currently `go 1.25.0`).
 - This repo expects vendored dependencies (Makefile sets `GOFLAGS=-mod=vendor`).
-- The Makefile uses `zip` and Go 1.26.10 for the guest. The Go toolchain selector can download that version on first use.
+- The Makefile uses `zip` and Go 1.26.10 for the guest. The Go toolchain selector can download that version on first use. An ordinary `go build` or `go install` uses the source recipe and needs no generated archive.
 
 Common commands:
 - Vendor deps: `make vendor`
@@ -44,6 +46,7 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh/...` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, VPN tests mock network, sudo, and AWS operations, and CLI report tests use fake providers and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/lambda/microvm` (region tests use temporary config homes, fake credentials, and loopback endpoints for EC2 and Lambda MicroVMs).
+  - Repeat the MicroVM recipe tests with `go test -mod=vendor -tags spotsh_prebuilt_guest ./provider/aws/lambda/microvm -run '^(TestGuestSourceContext|TestBundledGuestRecipe|TestRejectInvalidArchive|TestCustomRecipe)$'` after `make microvm-archive`.
   - `go test -mod=vendor ./provider/aws/lambda/microvm/cmd/microvm-guest` (loopback only). Run the hook test as an unprivileged user with OpenSSH installed.
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline|Instance(Discovery|Incomplete|State)Offline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).

@@ -1,0 +1,10 @@
+# Copyright © 2026 Mike Brown. All Rights Reserved.
+#
+# See LICENSE file at the root of this package for license terms
+
+FROM public.ecr.aws/docker/library/golang:1.26.10 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY provider/aws/lambda/microvm ./provider/aws/lambda/microvm
+COPY compile.sh ./
+RUN go mod vendor && sh compile.sh /microvm-guest

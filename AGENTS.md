@@ -85,7 +85,7 @@ Requirements for full tests:
 - Expect failures in sandboxed/CI environments without AWS credentials/permissions.
 
 CI-specific:
-- CircleCI runs `make vendor`, `make build`, and `make unit-tests.xml`.
+- Keep CircleCI's `cimg/go` tag aligned with the guest toolchain in `provider/aws/lambda/microvm/image/compile.sh`. CI installs OpenSSH and `zip`, then runs `make vendor`, `make build` and `make test-offline` before AWS setup. It runs the live tests with `-p 1` after AWS setup.
 - `make unit-tests.xml` requires `aws` CLI and `gotestsum` and interacts with AWS.
 
 Agent guidance:
@@ -122,4 +122,4 @@ Treat these coding style preferences as guidelines. Use judgment when an excepti
 - `spotsh vpn -v start` and `spotsh vpn -v stop` enable live diagnostics; the flag is also accepted after the action. Safety checks, errors, and sudo prompts remain active without it.
 
 ## Release notes
-- Releases are handled in CircleCI and use `git describe --tags` to populate `cmd/spotsh/version.txt` for tagged builds.
+- Releases are handled in CircleCI and use `git describe --tags` to populate `cmd/spotsh/version.txt` for tagged builds. Publish `spotsh` and `microvm-ssh-proxy` together under the same tag. The GitHub path of `spotsh upgrade` replaces the CLI alone. Refresh the installed helper separately from the matching release.

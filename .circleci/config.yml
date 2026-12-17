@@ -9,7 +9,8 @@ jobs:
     working_directory: ~/repo
     # https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
     docker:
-      - image: cimg/go:1.26.3
+      # Match the guest toolchain in provider/aws/lambda/microvm/image/compile.sh.
+      - image: cimg/go:1.26.10
     # https://circleci.com/docs/2.0/configuration-reference/#steps
     steps:
       - checkout
@@ -17,8 +18,12 @@ jobs:
           keys:
             - go-mod-v4-{{ checksum "go.sum" }}
       - run:
-          name: Install Dependencies
-          command: make vendor
+          name: Install build and test dependencies
+          command: |
+            sudo apt-get update
+            sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zip openssh-client openssh-server
+            sudo install -d -m 0755 /run/sshd
+            make vendor
       - save_cache:
           key: go-mod-v4-{{ checksum "go.sum" }}
           paths:
@@ -26,23 +31,32 @@ jobs:
       - run:
           name: Build
           command: |
-            if [ "$CIRCLE_TAG" != "" ]
-            then
-                rm cmd/spotsh/version.txt
-                make cmd/spotsh/version.txt
-            fi          
+            if [ -n "$CIRCLE_TAG" ]; then
+                make -B cmd/spotsh/version.txt
+            fi
             make build
+      - run:
+          name: Run offline tests
+          command: |
+            test "$(id -u)" -ne 0
+            test -x /usr/sbin/sshd
+            for tool in ssh-keygen ssh scp; do
+                command -v "$tool"
+            done
+            make test-offline
       - aws-cli/setup:
           aws-access-key-id: AWS_ACCESS_KEY
           aws-secret-access-key: AWS_ACCESS_SECRET
           aws-region: AWS_REGION_NAME
       - run:
-          name: Run tests
+          name: Run AWS integration tests
           command: make unit-tests.xml
       - store_test_results:
           path: unit-tests.xml
       - store_artifacts:
           path: spotsh
+      - store_artifacts:
+          path: microvm-ssh-proxy
       - run:
           name: Delete key
           command: |
@@ -51,15 +65,13 @@ jobs:
             KEYNAME=${USERNAME}@${HOSTNAME}.$AWS_REGION_NAME
             aws ec2 delete-key-pair --key-name "$KEYNAME"
       - run:
-          name: Github release
+          name: GitHub release
           command: |
-            go install github.com/tcnksm/ghr@latest
-            PATH=$PATH:$HOME/go/bin
-            if [ "$CIRCLE_TAG" != "" ]
-            then
-                ghr -name "Spot Shell ($CIRCLE_TAG)" $CIRCLE_TAG spotsh
-            else
-                echo "Not releasing untagged commit"
+            if [ -n "$CIRCLE_TAG" ]; then
+                go install github.com/tcnksm/ghr@latest
+                mkdir -p release
+                cp spotsh microvm-ssh-proxy release/
+                "$(go env GOPATH)/bin/ghr" -name "Spot Shell ($CIRCLE_TAG)" "$CIRCLE_TAG" release/
             fi
 
 # https://circleci.com/docs/2.0/configuration-reference/#workflows

@@ -87,21 +87,32 @@ func (image *Image) Destroy(ctx context.Context) error {
 	return nil
 }
 
+type imagePaginationTokens map[string]struct{}
+
+func (tokens imagePaginationTokens) check(nextToken *string) error {
+	next := aws.ToString(nextToken)
+	if next == "" {
+		return nil
+	}
+	if _, ok := tokens[next]; ok {
+		return errRepeatedImageToken
+	}
+	tokens[next] = struct{}{}
+	return nil
+}
+
 func listImages(ctx context.Context, cfg aws.Config) ([]*Image, error) {
 	client := lambdamicrovms.NewFromConfig(cfg)
 	pages := lambdamicrovms.NewListMicrovmImagesPaginator(client, &lambdamicrovms.ListMicrovmImagesInput{})
-	seen := make(map[string]struct{})
+	tokens := make(imagePaginationTokens)
 	var images []*Image
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("list MicroVM images in %s: %w", cfg.Region, err)
 		}
-		if next := aws.ToString(page.NextToken); next != "" {
-			if _, ok := seen[next]; ok {
-				return nil, fmt.Errorf("list MicroVM images in %s: %w", cfg.Region, errRepeatedImageToken)
-			}
-			seen[next] = struct{}{}
+		if err := tokens.check(page.NextToken); err != nil {
+			return nil, fmt.Errorf("list MicroVM images in %s: %w", cfg.Region, err)
 		}
 		for _, entry := range page.Items {
 			id := aws.ToString(entry.ImageArn)

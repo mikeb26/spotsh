@@ -44,8 +44,9 @@ Prereqs:
 
 Common commands:
 - Vendor deps: `make vendor`
-- Build binary: `make build` (or just `make`)
-- Run tests: `make test`
+- Run `make build` (or just `make`) to build `spotsh` with the prebuilt guest and `microvm-ssh-proxy` alongside it.
+- For a local Go installation, run `go install -mod=vendor ./cmd/spotsh ./provider/aws/lambda/microvm/cmd/microvm-ssh-proxy`. This installs both host commands and embeds the source recipe in `spotsh`.
+- Run `make test-offline` for shared, CLI, guest, proxy and MicroVM tests, including both recipe modes. The separate `make test` target accesses live AWS.
 - Clean: `make clean`
 
 ## Testing instructions (important: AWS integration tests)

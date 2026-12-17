@@ -1,5 +1,6 @@
 /.vscode
 /vendor
 /spotsh
+/microvm-ssh-proxy
 /unit-tests.xml
 /provider/aws/lambda/microvm/image/spotsh-microvm.zip

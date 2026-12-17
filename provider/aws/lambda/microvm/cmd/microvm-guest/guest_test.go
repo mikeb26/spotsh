@@ -26,10 +26,83 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/provider"
+	"github.com/mikeb26/spotsh/provider/aws/lambda/microvm"
 )
 
-func TestGuestHooksOffline(t *testing.T) {
-	for _, program := range []string{"/usr/sbin/sshd", "ssh-keygen"} {
+// Forward a local OpenSSH connection through the production proxy to the guest.
+// Only the Lambda control plane and its TLS certificate are supplied by the test.
+func proxyListener(t *testing.T, bridge *httptest.Server) net.Listener {
+	t.Helper()
+	const region = "us-east-1"
+	const id = "mvm-local"
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /2025-09-09/microvms/" + id:
+			json.NewEncoder(w).Encode(map[string]string{"microvmId": id, "state": "RUNNING", "endpoint": bridge.URL})
+		case "POST /2025-09-09/microvms/" + id + "/auth-token":
+			io.WriteString(w, `{"authToken":{"X-aws-proxy-auth":"local-test"}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(control.Close)
+	transport := http.DefaultTransport
+	http.DefaultTransport = bridge.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	home := t.TempDir()
+	for key, value := range map[string]string{
+		"HOME":                                home,
+		"XDG_CONFIG_HOME":                     filepath.Join(home, "config"),
+		"AWS_CONFIG_FILE":                     filepath.Join(home, "aws-config"),
+		"AWS_SHARED_CREDENTIALS_FILE":         filepath.Join(home, "aws-credentials"),
+		"AWS_PROFILE":                         "",
+		"AWS_DEFAULT_PROFILE":                 "",
+		"AWS_ACCESS_KEY_ID":                   "test",
+		"AWS_SECRET_ACCESS_KEY":               "test",
+		"AWS_SESSION_TOKEN":                   "",
+		"AWS_ENDPOINT_URL_LAMBDA_MICROVMS":    control.URL,
+		"AWS_EC2_METADATA_DISABLED":           "true",
+		"AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "false",
+		"AWS_MAX_ATTEMPTS":                    "1",
+	} {
+		t.Setenv(key, value)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "config/spotsh/microvms", region, id), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go serveProxy(t, listener, region, id, done)
+	t.Cleanup(func() { listener.Close(); <-done })
+	return listener
+}
+
+func serveProxy(t *testing.T, listener net.Listener, region provider.RegionID, id spotsh.InstanceID, done chan<- struct{}) {
+	defer close(done)
+	for {
+		local, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		// OpenSSH runs one transfer at a time in this test.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		if err := microvm.Proxy(ctx, region, id, local, local); err != nil {
+			t.Errorf("SSH proxy: %v", err)
+		}
+		cancel()
+		local.Close()
+	}
+}
+
+func TestGuestHooksAndBinarySCP(t *testing.T) {
+	for _, program := range []string{"/usr/sbin/sshd", "ssh-keygen", "ssh", "scp"} {
 		if _, err := exec.LookPath(program); err != nil {
 			t.Skipf("%s unavailable: %v", program, err)
 		}
@@ -141,6 +214,33 @@ func TestGuestHooksOffline(t *testing.T) {
 	if !slices.Contains(policy, "subsystem sftp internal-sftp") {
 		t.Fatal("expected the internal SFTP subsystem")
 	}
+	proxy := proxyListener(t, bridge)
+	_, proxyPort, err := net.SplitHostPort(proxy.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-F", "/dev/null", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+		"-o", "StrictHostKeyChecking=accept-new", "-o", "Port=" + proxyPort,
+		"-o", "UserKnownHostsFile=" + filepath.Join(g.root, "known_hosts"), "-i", identity}
+	host := current.Username + "@127.0.0.1"
+	if out, err := runSSHClient(t, "ssh", flags, host, "true"); err != nil {
+		t.Fatalf("ssh: %v: %s", err, out)
+	}
+	src := filepath.Join(g.root, "src")
+	dst := filepath.Join(g.root, "dst")
+	remote := host + ":" + filepath.Join(g.root, "remote")
+	payload := bytes.Repeat([]byte{0, 255, '\n', '\r', 128}, 100000)
+	if err := os.WriteFile(src, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{src, remote}, {remote, dst}} {
+		if out, err := runSSHClient(t, "scp", flags, args...); err != nil {
+			t.Fatalf("scp: %v: %s", err, out)
+		}
+	}
+	if got, err := os.ReadFile(dst); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("corrupt SCP round trip: %v", err)
+	}
 	if err := os.WriteFile(authorized, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +249,13 @@ func TestGuestHooksOffline(t *testing.T) {
 	}
 	bridge.Close()
 	callHook(t, hooks, "ready", "", http.StatusServiceUnavailable)
+}
+
+func runSSHClient(t *testing.T, name string, flags []string, args ...string) ([]byte, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, name, append(slices.Clone(flags), args...)...).CombinedOutput()
 }
 
 func callHook(t *testing.T, hooks http.Handler, hook, payload string, want int) {

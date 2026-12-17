@@ -25,5 +25,7 @@ var (
 	errMismatchedImageBuild   = errors.New("Lambda returned a different MicroVM image build")
 	errNegativeSnapshotSize   = errors.New("Lambda returned a negative MicroVM snapshot size")
 	errSnapshotSizeOverflow   = errors.New("MicroVM snapshot sizes exceed the supported total")
+	errConflictingLaunchImage = errors.New("choose one of --image and --image-archive")
+	errImageRecipeCollision   = errors.New("image exists with different ownership or recipe")
 	errImageUnavailable       = errors.New("MicroVM image is unavailable for launch")
 )

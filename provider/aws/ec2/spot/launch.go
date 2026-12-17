@@ -21,13 +21,6 @@ import (
 
 var _ provider.Provider = (*Provider)(nil)
 
-type launchMode int
-
-const (
-	typedLaunch launchMode = iota
-	legacyLaunch
-)
-
 // Launch provisions one Spot instance in region. The returned instance can
 // prepare its SSH destination separately when it is ready.
 func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts spotsh.InstanceLaunchOptions, args provider.LaunchArgs) (spotsh.Instance, error) {
@@ -77,7 +70,7 @@ func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts sp
 		return nil, err
 	}
 	client := ec2.NewFromConfig(cfg)
-	result, err := launchEC2Instance(ctx, cfg, client, &launchArgs, launchArgs.KeyPair, typedLaunch)
+	result, err := launchEC2Instance(ctx, cfg, client, &launchArgs)
 	if err != nil {
 		return nil, fmt.Errorf("launch EC2 Spot instance in %s: %w", region, err)
 	}
@@ -90,14 +83,11 @@ func (p *Provider) Launch(ctx context.Context, region provider.RegionID, opts sp
 }
 
 // prepareLaunchImage resolves the root device and login independently of image inventory.
-func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client, args *LaunchEc2SpotArgs, result *LaunchEc2SpotResult, mode launchMode) (string, error) {
+func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client, args *LaunchEc2SpotArgs, result *LaunchEc2SpotResult) (string, error) {
 	imageID, user := args.AmiId, args.User
-	typedExplicitImage := mode == typedLaunch && (imageID != "" || args.AmiName != "")
+	explicitImage := imageID != "" || args.AmiName != ""
 	os := args.Os
 	if args.AmiName != "" {
-		if imageID != "" {
-			return "", errConflictingAMI
-		}
 		var err error
 		imageID, err = providerec2.AmiIDFromName(ctx, client, args.AmiName)
 		if err != nil {
@@ -106,7 +96,6 @@ func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client,
 	} else if imageID == "" {
 		if os == spotsh.OsNone {
 			os = providerec2.DefaultOperatingSystem
-			args.Os = os
 		}
 		var err error
 		imageID, user, err = providerec2.GetLatestAmi(ctx, cfg, os)
@@ -118,10 +107,10 @@ func prepareLaunchImage(ctx context.Context, cfg aws.Config, client *ec2.Client,
 	if err != nil {
 		return "", fmt.Errorf("describe launch AMI %q: %w", imageID, err)
 	}
-	if image.State != types.ImageStateAvailable && (typedExplicitImage || image.State != "") {
+	if image.State != types.ImageStateAvailable && (explicitImage || image.State != "") {
 		return "", fmt.Errorf("launch AMI %q has state %q, expected available", imageID, image.State)
 	}
-	if typedExplicitImage {
+	if explicitImage {
 		if user == "" {
 			user = providerec2.AmiLoginUser(image.Tags)
 		}

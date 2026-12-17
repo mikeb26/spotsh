@@ -21,7 +21,7 @@ import (
 
 func TestSpotImagesOffline(t *testing.T) {
 	const images = `<DescribeImagesResponse><imagesSet><item>
-		<imageId>ami-example</imageId><imageOwnerId>000000000001</imageOwnerId><name>example</name><rootDeviceName>/dev/xvda</rootDeviceName>
+		<imageId>ami-example</imageId><imageState>available</imageState><imageOwnerId>000000000001</imageOwnerId><name>example</name><rootDeviceName>/dev/xvda</rootDeviceName>
 		<blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><volumeSize>8</volumeSize><snapshotId>snap-example</snapshotId></ebs></item></blockDeviceMapping>
 	</item></imagesSet></DescribeImagesResponse>`
 	var snapshotCalls atomic.Int32
@@ -47,8 +47,6 @@ func TestSpotImagesOffline(t *testing.T) {
 			fmt.Fprint(w, `<DescribeSnapshotsResponse><snapshotSet><item><snapshotId>snap-example</snapshotId><fullSnapshotSizeInBytes>629145600</fullSnapshotSizeInBytes></item></snapshotSet></DescribeSnapshotsResponse>`)
 		case "DescribeLaunchTemplates":
 			fmt.Fprint(w, `<DescribeLaunchTemplatesResponse/>`)
-		case "DescribeKeyPairs":
-			fmt.Fprint(w, `<DescribeKeyPairsResponse/>`)
 		case "CreateLaunchTemplate":
 			if id := r.Form.Get("LaunchTemplateData.ImageId"); id != "ami-example" {
 				t.Errorf("launch template AMI = %q, want ami-example", id)
@@ -92,11 +90,11 @@ func TestSpotImagesOffline(t *testing.T) {
 	}
 	client := ec2.NewFromConfig(cfg)
 	var result LaunchEc2SpotResult
-	rootDevice, err := prepareLaunchImage(ctx, cfg, client, launchArgs, &result, legacyLaunch)
+	rootDevice, err := prepareLaunchImage(ctx, cfg, client, launchArgs, &result)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := createLaunchTemplate(ctx, cfg, client, launchArgs, launchArgs.KeyPair, rootDevice, &result); id != "lt-example" || err != nil {
+	if id, err := createLaunchTemplate(ctx, cfg, client, launchArgs, rootDevice, &result); id != "lt-example" || err != nil {
 		t.Fatalf("createLaunchTemplate() = %q, %v, want lt-example", id, err)
 	}
 	for _, result := range []spotsh.Image{listed[0], image} {

@@ -14,6 +14,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
+	"github.com/mikeb26/spotsh"
+	"github.com/mikeb26/spotsh/provider"
 	"github.com/mikeb26/spotsh/provider/aws/internal/awstest"
 )
 
@@ -46,27 +48,20 @@ func TestFleetPriceCancellationOffline(t *testing.T) {
 }
 
 func TestLaunch(t *testing.T) {
-	ctx := context.Background()
-	awsCfg := awstest.LoadConfigOrSkip(t)
-
-	launchResult, err := LaunchEc2Spot(ctx, awsCfg, nil)
+	cfg := awstest.LoadConfigOrSkip(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	inst, err := New().Launch(t.Context(), provider.RegionID(cfg.Region), spotsh.InstanceLaunchOptions{}, nil)
 	if err != nil {
 		t.Fatalf("failed to launch spot instance: %v", err)
 	}
+	defer func() {
+		if err := inst.Terminate(context.Background()); err != nil {
+			t.Errorf("failed to terminate test instance: %v", err)
+		}
+	}()
 
-	if !strings.Contains(launchResult.InstanceId, "i-") {
-		t.Fatalf("launch returned unexpected instance id: %v",
-			launchResult.InstanceId)
-	}
-
-	defer TerminateInstance(awsCfg, launchResult.InstanceId)
-
-	if launchResult.PublicIp == "" {
-		t.Fatalf("launch failed to return ip addr")
-	}
-	if launchResult.User != "ec2-user" {
-		t.Fatalf("launch returned unexpected user: %v",
-			launchResult.User)
+	if !strings.HasPrefix(string(inst.ID()), "i-") || !strings.HasPrefix(string(inst.SourceImageID()), "ami-") {
+		t.Errorf("unexpected instance ID %q or source image ID %q", inst.ID(), inst.SourceImageID())
 	}
 }
 

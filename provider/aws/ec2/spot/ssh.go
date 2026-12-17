@@ -119,11 +119,6 @@ func (inst *instance) waitForPublicAddress(ctx context.Context, retryInterval ti
 	}
 }
 
-// SSHDestination builds the direct destination from the legacy result fields.
-func (result *LaunchEc2SpotResult) SSHDestination() ssh.Destination {
-	return directSSHDestination(result.PublicIp, result.User, result.LocalKeyFile)
-}
-
 func directSSHDestination(host, user, key string) ssh.Destination {
 	return ssh.Destination{
 		Host:         host,

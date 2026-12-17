@@ -12,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -369,7 +368,6 @@ type LaunchEc2SpotArgs struct {
 	MaxSpotPrice     string                 // optional; defaults to "0.08" (USD$/hour)
 	User             string                 // optional; defaults to Os's default user
 	RootVolSizeInGiB int32                  // optional; defaults to 64GiB
-	TagPrefix        string                 // optional; defaults to 'spotsh'
 }
 
 type LaunchEc2SpotResult struct {
@@ -384,39 +382,6 @@ type LaunchEc2SpotResult struct {
 	DnsName      string
 	Os           spotsh.OperatingSystem
 	SgId         string
-}
-
-func LaunchEc2Spot(ctx context.Context, awsCfg aws.Config,
-	launchArgs *LaunchEc2SpotArgs) (LaunchEc2SpotResult, error) {
-
-	if launchArgs == nil {
-		launchArgs = &LaunchEc2SpotArgs{}
-	}
-
-	ec2Client := ec2.NewFromConfig(awsCfg)
-	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, launchArgs.KeyPair)
-	if err != nil {
-		return LaunchEc2SpotResult{}, err
-	}
-	keysResult, err := providerec2.LookupKeysWithContext(ctx, awsCfg)
-	if err != nil {
-		return LaunchEc2SpotResult{}, err
-	}
-
-	if (launchArgs.AmiId != "" || launchArgs.AmiName != "") && launchArgs.User == "" {
-		return LaunchEc2SpotResult{}, errMissingAMILogin
-	}
-	launchResult, err := launchEC2Instance(ctx, awsCfg, ec2Client, launchArgs, keyName, legacyLaunch)
-	for _, keyItem := range keysResult.Keys {
-		if keyName == keyItem.Name {
-			launchResult.LocalKeyFile = keyItem.LocalKeyFile
-			break
-		}
-	}
-	if err == nil {
-		waitForLaunchPublicIP(ctx, ec2Client, &launchResult)
-	}
-	return launchResult, err
 }
 
 func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Client, keyName string) (string, error) {
@@ -436,14 +401,14 @@ func selectLaunchKeyPair(ctx context.Context, awsCfg aws.Config, client *ec2.Cli
 }
 
 func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Client,
-	launchArgs *LaunchEc2SpotArgs, keyName string, mode launchMode) (LaunchEc2SpotResult, error) {
+	launchArgs *LaunchEc2SpotArgs) (LaunchEc2SpotResult, error) {
 
 	var launchResult LaunchEc2SpotResult
-	rootDevice, err := prepareLaunchImage(ctx, awsCfg, client, launchArgs, &launchResult, mode)
+	rootDevice, err := prepareLaunchImage(ctx, awsCfg, client, launchArgs, &launchResult)
 	if err != nil {
 		return launchResult, err
 	}
-	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, keyName, rootDevice, &launchResult)
+	templateID, err := createLaunchTemplate(ctx, awsCfg, client, launchArgs, rootDevice, &launchResult)
 	if err != nil {
 		return launchResult, fmt.Errorf("failed to create launch template: %w", err)
 	}
@@ -453,10 +418,10 @@ func launchEC2Instance(ctx context.Context, awsCfg aws.Config, client *ec2.Clien
 }
 
 func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
-	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, keyName, rootVolName string,
+	ec2Client *ec2.Client, launchArgs *LaunchEc2SpotArgs, rootVolName string,
 	launchResult *LaunchEc2SpotResult) (string, error) {
 
-	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, keyName)
+	keyName, err := selectLaunchKeyPair(ctx, awsCfg, ec2Client, launchArgs.KeyPair)
 	if err != nil {
 		return "", fmt.Errorf("select EC2 Spot launch key: %w", err)
 	}
@@ -468,10 +433,7 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 		}
 	}
 	launchResult.SgId = sgId
-	if launchArgs.TagPrefix == "" {
-		launchArgs.TagPrefix = providerec2.DefaultTagPrefix
-	}
-	launchTemplateName := launchArgs.TagPrefix + "-lt"
+	launchTemplateName := providerec2.DefaultTagPrefix + "-lt"
 	descInput := &ec2.DescribeLaunchTemplatesInput{
 		LaunchTemplateNames: []string{launchTemplateName},
 	}
@@ -515,13 +477,13 @@ func createLaunchTemplate(ctx context.Context, awsCfg aws.Config,
 	} else {
 		initCmdEncoded = nil
 	}
-	userTagKey := launchArgs.TagPrefix + "." + providerec2.UserTagSuffix
+	userTagKey := managedInstanceTag
 	userTagVal := launchResult.User
 	userTag := types.Tag{
 		Key:   &userTagKey,
 		Value: &userTagVal,
 	}
-	osTagKey := launchArgs.TagPrefix + "." + providerec2.OsTagSuffix
+	osTagKey := providerec2.DefaultTagPrefix + "." + providerec2.OsTagSuffix
 	osTagVal := launchResult.Os.String()
 	osTag := types.Tag{
 		Key:   &osTagKey,
@@ -638,36 +600,6 @@ func runInstance(ctx context.Context, awsCfg aws.Config,
 	launchResult.InstanceType = runOutput.Instances[0].InstanceType
 
 	return nil
-}
-
-func waitForLaunchPublicIP(ctx context.Context, ec2Client *ec2.Client, launchResult *LaunchEc2SpotResult) {
-	for {
-		time.Sleep(1 * time.Second)
-
-		describeInput := &ec2.DescribeInstancesInput{
-			InstanceIds: []string{launchResult.InstanceId},
-		}
-		descOutput, err := ec2Client.DescribeInstances(ctx, describeInput)
-		if err != nil {
-			// launched succeeded but we couldn't determine the public ip;
-			// treat as success
-			break
-		}
-
-		if len(descOutput.Reservations) != 1 {
-			panic(fmt.Sprintf("Unexpected reservations count: %v",
-				len(descOutput.Reservations)))
-		}
-		if len(descOutput.Reservations[0].Instances) != 1 {
-			panic(fmt.Sprintf("Unexpected reservations' instances count: %v",
-				len(descOutput.Reservations[0].Instances)))
-		}
-		if descOutput.Reservations[0].Instances[0].PublicIpAddress != nil {
-			launchResult.PublicIp =
-				*descOutput.Reservations[0].Instances[0].PublicIpAddress
-			break
-		}
-	}
 }
 
 type fleetLaunchCandidate struct {

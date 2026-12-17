@@ -21,9 +21,6 @@ func (e *InventoryEnrichmentError) Unwrap() error {
 }
 
 var (
-	errConflictingAMI          = errors.New("AMI ID and AMI name are mutually exclusive")
-	errLoginOverride           = errors.New("a login user override requires an AMI ID or name")
-	errMissingAMILogin         = errors.New("user must be specified when AMI ID or name is specified")
 	errInstanceNotFound        = errors.New("managed instance not found")
 	errMissingInstanceID       = errors.New("missing EC2 instance ID")
 	errNoEC2Region             = errors.New("no EC2 region configured, specify a region or set a default")
@@ -33,5 +30,7 @@ var (
 	errNoPriceRegions          = errors.New("select at least one region for EC2 Spot pricing")
 	errNoPriceQuotes           = errors.New("no EC2 Spot quotes for the requested instance types")
 	errPriceArgsType           = errors.New("EC2 Spot pricing requires *spot.PriceArgs")
+	errConflictingAMI          = errors.New("AMI ID and AMI name are mutually exclusive")
+	errLoginOverride           = errors.New("a login user override requires an AMI ID or name")
 	errListArgsType            = errors.New("EC2 Spot inventory requires *spot.ListArgs")
 )

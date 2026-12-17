@@ -59,9 +59,8 @@ func newDispatchFixture(t *testing.T) (cli, *dispatchProvider, *bytes.Buffer, *b
 	var out, errOut bytes.Buffer
 	c := cli{
 		ctx: context.Background(), backends: backends, out: &out, errOut: &errOut,
-		checkUpgrade: func() bool {
+		checkUpgrade: func() {
 			t.Error("unexpected release check")
-			return false
 		},
 	}
 	return c, fake, &out, &errOut

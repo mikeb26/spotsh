@@ -78,9 +78,8 @@ func TestImageCaptureOffline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c, p, out := newLifecycleCLI(t)
 			p.instance = &lifecycleInstance{p: p, id: "native/path", captureErr: tt.wantErr}
-			c.checkUpgrade = func() bool {
+			c.checkUpgrade = func() {
 				p.calls = append(p.calls, "upgrade")
-				return false
 			}
 			args := append([]string{"--region", "hint", "image", "--instance-id", "native/path"}, strings.Fields(tt.flags)...)
 			err := c.run(args)

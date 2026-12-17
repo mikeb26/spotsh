@@ -43,7 +43,7 @@ func TestParseVpnArgs(t *testing.T) {
 	}
 }
 
-const testWireGuardEndpoint = "192.0.2.42:26026"
+var testWireGuardEndpoint = fmt.Sprintf("192.0.2.42:%d", vpn.WireGuardPort)
 
 func (i *lifecycleInstance) PrepareUDP(_ context.Context, port uint16) (string, error) {
 	i.p.calls = append(i.p.calls, fmt.Sprintf("udp:%s:%d", i.ID(), port))
@@ -69,9 +69,8 @@ func TestVPNStartOffline(t *testing.T) {
 			c, p, _ := newLifecycleCLI(t)
 			path, link, log := mockCLIVPN(t)
 			p.instance = &lifecycleInstance{id: "native/path", p: p, udpErr: tt.udpErr, sshErr: tt.sshErr}
-			c.checkUpgrade = func() bool {
+			c.checkUpgrade = func() {
 				p.calls = append(p.calls, "upgrade")
-				return false
 			}
 			err := c.run([]string{"--backend", string(fixtureBackendID), "--region", "hint", "vpn", "start", "--instance-id", "native/path"})
 			if !errors.Is(err, tt.wantErr) {

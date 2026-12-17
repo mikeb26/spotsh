@@ -5,13 +5,10 @@
 package main
 
 import (
-	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"os/exec"
@@ -75,7 +72,7 @@ func getLatestVersion() (string, error) {
 		return "", err
 	}
 
-	releaseJsonDoc, err := ioutil.ReadAll(resp.Body)
+	releaseJsonDoc, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +111,7 @@ func upgradeViaGithub(latestVer string) error {
 	if err != nil {
 		return fmt.Errorf("Failed to create temp file: %w", err)
 	}
-	binaryContent, err := ioutil.ReadAll(resp.Body)
+	binaryContent, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("Failed to download version %v: %w", versionText, err)
 	}
@@ -149,7 +146,7 @@ func upgradeViaGithub(latestVer string) error {
 	if errors.Is(err, syscall.EXDEV) {
 		// invalid cross device link occurs when rename() is attempted aross
 		// different filesystems; copy instead
-		err = ioutil.WriteFile(myBinaryPath, binaryContent, 0755)
+		err = os.WriteFile(myBinaryPath, binaryContent, 0755)
 		_ = os.Remove(tmpFile.Name())
 	}
 	if err != nil {
@@ -165,22 +162,17 @@ func upgradeViaGithub(latestVer string) error {
 	return nil
 }
 
-func checkAndPrintUpgradeWarning() bool {
+func checkAndPrintUpgradeWarning() {
 	if versionText == DevVersionText {
-		return false
+		return
 	}
 	latestVer, err := getLatestVersion()
-	if err != nil {
-		return false
-	}
-	if latestVer == versionText {
-		return false
+	if err != nil || latestVer == versionText {
+		return
 	}
 
 	fmt.Fprintf(os.Stderr, "*WARN*: A new version of spotsh is available (%v). Please upgrade via 'spotsh upgrade'.\n\n",
 		latestVer)
-
-	return true
 }
 
 func isBrewVersion() bool {
@@ -192,14 +184,11 @@ func isBrewVersion() bool {
 }
 
 func upgradeCLIViaBrew() error {
-	ctx := context.Background()
-	err := runHostCommand(ctx, []string{"brew", "update"}, os.Stdout,
-		os.Stderr)
+	err := runBrew("update")
 	if err != nil {
 		return fmt.Errorf("Failed to update brew formulae: %w\n", err)
 	}
-	err = runHostCommand(ctx, []string{"brew", "install",
-		"mikeb26/tap/spotsh"}, os.Stdout, os.Stderr)
+	err = runBrew("install", "mikeb26/tap/spotsh")
 	if err != nil {
 		return fmt.Errorf("Failed to upgrade spotsh: %w\n", err)
 	}
@@ -207,11 +196,9 @@ func upgradeCLIViaBrew() error {
 	return nil
 }
 
-func runHostCommand(ctx context.Context, cmdAndArgs []string,
-	stdOut io.Writer, stdErr io.Writer) error {
-
-	cmd := exec.Command(cmdAndArgs[0], cmdAndArgs[1:]...)
-	cmd.Stderr = stdErr
-	cmd.Stdout = stdOut
+func runBrew(args ...string) error {
+	cmd := exec.Command("brew", args...)
+	cmd.Stderr = os.Stderr
+	cmd.Stdout = os.Stdout
 	return cmd.Run()
 }

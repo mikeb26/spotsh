@@ -63,9 +63,8 @@ func TestSpotLaunchFlagsOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgrades := 0
-	c.checkUpgrade = func() bool {
+	c.checkUpgrade = func() {
 		upgrades++
-		return false
 	}
 
 	for _, test := range []struct {

@@ -84,9 +84,8 @@ func TestCommonPriceReportOffline(t *testing.T) {
 	if err := c.run([]string{"--backend", string(p.ID()), "--region", "all", "price"}); !errors.Is(err, p.listErr) || p.priceCalls != 2 || p.listCalls != 2 {
 		t.Fatalf("failed enumeration returned %v after %d list and %d price calls", err, p.listCalls, p.priceCalls)
 	}
-	c.checkUpgrade = func() bool {
+	c.checkUpgrade = func() {
 		t.Fatal("invalid output must fail before checking for upgrades")
-		return false
 	}
 	for _, format := range []string{"unknown", ""} {
 		errOut.Reset()

@@ -34,7 +34,7 @@ type cli struct {
 	region       provider.RegionID
 	in           io.Reader
 	out, errOut  io.Writer
-	checkUpgrade func() bool
+	checkUpgrade func()
 }
 
 type command struct {

@@ -28,10 +28,10 @@ Use it when you want to:
 spotsh
 ```
 
-With no command, `spotsh` connects to an existing spot shell instance. If none
-exists, it launches one first and then SSHs into it. It will
-automatically create ssh keys and open ports in the security group
-allowing access from your host if needed.
+With no command, `spotsh` reuses the only pending or running EC2 Spot shell
+in the selected region. If none qualifies, it launches one first. If several
+qualify, use `spotsh ssh --instance-id ID` to choose one. Spot creates a key
+pair and opens SSH access from your public IP when needed.
 
 When you are done:
 
@@ -148,7 +148,7 @@ directory. On Linux this is `$XDG_CONFIG_HOME/spotsh/` or, by default,
 spotsh
 ```
 
-Equivalent workflow:
+To launch a new shell explicitly in an empty region, use these two commands.
 
 ```bash
 spotsh launch
@@ -197,8 +197,9 @@ spotsh launch --role my-instance-profile-role-name
 
 ### Use a custom AMI
 
-When launching from a custom AMI, specify the SSH user unless `spotsh` can infer
-it from the AMI name:
+Use `--user` if the AMI has no login user tag. Spot reads `spotsh.user`
+first, then falls back to a tag ending in `.user`. You can select the AMI
+by ID or name.
 
 ```bash
 spotsh launch --ami ami-0123456789abcdef0 --user ubuntu
@@ -206,7 +207,7 @@ spotsh launch --ami ami-0123456789abcdef0 --user ubuntu
 spotsh launch --ami-name my-devbox-ami --user ec2-user
 ```
 
-### Inspect running shells and related resources
+### Inspect shells and related resources
 
 ```bash
 spotsh info
@@ -253,15 +254,18 @@ spotsh vpn stop
 ```
 
 Use `spotsh vpn -v start` (or `spotsh vpn start -v`) for live server and client
-diagnostics; `-v` also works with `vpn stop`. Errors and sudo prompts remain
-visible without it. Startup checks that the tunnel server responds before
-switching IPv4 routing. A missing handshake suggests checking
-UDP/26026 ingress, NAT, keys and the server's WireGuard interface; a handshake
-without a response suggests checking the server interface and firewall. A
-successful check does not prove internet forwarding or DNS works. If the
-subsequent EC2 tag update fails or times out, local routing is rolled back;
-the remote tag may still have changed. `vpn stop` attempts local cleanup before
-looking up the instance in AWS, but may still report an AWS error afterwards.
+diagnostics. The `-v` flag also works with `vpn stop`. Errors and sudo prompts
+remain visible without it. Startup checks that the tunnel server responds
+before switching IPv4 routing. If the handshake fails, check UDP/26026 ingress,
+NAT, keys and the server's WireGuard interface. If the handshake succeeds
+but the server does not respond, check its interface and firewall.
+
+`spotsh` saves the active session in `vpn-session.json` in the config directory.
+If the save fails, it attempts to restore local routing. `spotsh vpn stop`
+works offline, even when the session record is missing. Terminating the
+matching instance from this client also stops the local session first.
+If cleanup fails, termination stops and reports the error.
+
 Never share private keys or credentials when reporting diagnostic output.
 
 ## AI agent workflows
@@ -276,50 +280,19 @@ spotsh ssh -- 'mkdir -p /tmp/repo && tar xzf /tmp/repo.tar.gz -C /tmp/repo && cd
 spotsh terminate
 ```
 
-Agent-friendly documentation files in this repository:
-
-- [`AGENTS.md`](AGENTS.md): repository-specific guidance for coding agents.
-
-Useful follow-up docs for agent discoverability would be a `SKILLS.md` workflow
-cookbook and an `llms.txt` project summary.
+See [SKILLS.md](SKILLS.md) for command workflows and [AGENTS.md](AGENTS.md)
+for repository guidance.
 
 ## Command reference
 
-```text
-spotsh - Spot Shell
-
-  Utility for creating/terminating/ssh'ing to an EC2 spot instance
-
-Usage:
-  spotsh [<GLOBALFLAGS>] [<command>]
-
-Available Commands:
-  config                         Set spotsh default preferences
-  help                           This help screen
-  info [<INFOFLAGS>]             List spot shell instances, security
-                                 groups, and/or available key pairs
-  launch [<LAUNCHFLAGS>]         Launch a new spot shell instance
-  price [<PRICEFLAGS>]           Display spot prices and placement scores
-  ssh [<SSHFLAGS>]               ssh to an existing spot shell instance
-  scp [<SSHFLAGS>] -- <SCP_ARGS> scp to/from an existing spot shell
-                                 instance
-  terminate [<SSHFLAGS>]         Terminate an existing spot shell
-                                 instance
-  upgrade                        Upgrade to the latest version of spotsh
-  version                        Print spotsh's version string
-  vpn [<VPNFLAGS>] start         Start VPN session to a spot shell instance
-  vpn [<VPNFLAGS>] stop          Teardown local VPN before updating instance tag
-  image [<IMAGEFLAGS>]           Create an AMI from an existing spot shell instance
-
-By default when command is not specified spotsh will attempt to ssh to
-an existing spot shell instance. If a spot shell instance does not
-exist, it will be created.
-```
-
-For the full embedded CLI help, run:
+Use `spotsh [--backend ID] [--region REGION] [command]` with global flags
+before the command. Run `spotsh help` to list commands and
+`spotsh COMMAND --help` to see flags for a command.
 
 ```bash
 spotsh help
+spotsh launch --help
+spotsh --region all info --all
 ```
 
 ## Development
@@ -334,7 +307,7 @@ make build
 Safe local validation that does not call AWS APIs:
 
 ```bash
-go test . ./cmd/spotsh
+go test . ./cmd/spotsh/...
 ```
 
 The broader test targets include AWS integration tests under `./provider/aws/ec2`.

@@ -39,17 +39,17 @@ The **integration tests** under `./provider/aws/ec2` call real AWS APIs and may 
 
 - Minimal local unit tests only (no AWS calls):
   - `go test ./ssh ./vpn . ./provider ./internal/config ./cmd/spotsh/...` (SSH probe tests use fake dials and a loopback listener, the proxy argument test uses local OpenSSH, VPN tests mock network, sudo, and AWS operations, and CLI report tests use fake providers and a loopback EC2 endpoint).
-  - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
-  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline|Instance(Discovery|Incomplete|State)Offline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2 -run '^TestRegionalImage(Inventory|Lookup|Destroy|Capacity|CapacityCancellation)Offline$'` (regional AMI tests use fake credentials and a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(Region(Precedence|Cancellation)|Configure(Key|EnteredRegion|Abort|ConcurrentRegions)|ProviderIDOffline|ImagesOffline|Instance(Discovery|Incomplete|State)Offline)$'` (Spot provider tests use temporary config homes and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPrepareSSH(Offline|CancellationOffline)$'` (SSH preparation tests also fake public IP discovery and SSH probe results).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPrepareUDP(Cancellation)?Offline$'` (UDP preparation tests use a loopback EC2 endpoint and fake caller IP discovery).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInstance(Terminate|Capture)(Cancellation)?Offline$'` (lifecycle tests use a loopback EC2 endpoint).
+  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^Test(SpotLaunch(Overrides|ImageSelection|Errors|PreparationCancellation|AggregateRegion)Offline|FleetPriceCancellationOffline|BuildFleetLaunchTemplateOverrides.*)$'` (launch tests use temporary config homes, fake credentials, and loopback EC2 and SSM endpoints).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotRegionalPrice(s|Defaults|Cancellation|Incomplete|HistoryPageFailure)Offline$'` (pricing tests use temporary config homes, fake credentials, and a loopback EC2 endpoint).
+  - `go test -mod=vendor -race ./provider` (includes the bounded regional query tests).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotPriceReport.*Offline$'` (combined pricing reports use temporary config homes, fake credentials, and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpotInventory(Batch|Failures|SubnetFallback)Offline$'` and `go test -mod=vendor ./provider/aws/ec2 -run '^TestLookupVpcSecurityGroupsOffline$'` (inventory tests use temporary homes, fake credentials, and a loopback EC2 endpoint).
   - `go test -mod=vendor ./provider/aws/ec2/spot -run '^TestSpot(ListExtras|InstanceDetails(Failure|Cancellation))Offline$'` (regional text reports use a loopback EC2 endpoint).
-  - `go test -mod=vendor ./provider/aws/ec2/spot -run '^Test(SpotLaunch(Overrides|ImageSelection|Errors|PreparationCancellation|AggregateRegion)Offline|FleetPriceCancellationOffline|BuildFleetLaunchTemplateOverrides.*)$'` (launch tests use temporary config homes, fake credentials, and loopback EC2 and SSM endpoints).
 
 - Full test suite (requires AWS credentials + may create resources):
   - `go test -p 1 ./...` (or `make test`). The EC2 key and spot launch tests share the default key pair.

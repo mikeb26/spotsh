@@ -20,8 +20,9 @@ access.
 spotsh
 ```
 
-With no command, `spotsh` connects to an existing spot shell instance. If no
-spot shell exists, it launches one first and then SSHs into it.
+With no command, `spotsh` reuses the only pending or running EC2 Spot shell
+in the region. It launches one if none qualifies. If several qualify, use
+`spotsh ssh --instance-id ID` to choose one.
 
 Good for:
 
@@ -227,7 +228,7 @@ Or launch by AMI name:
 spotsh launch --ami-name my-devbox-ami --user ec2-user
 ```
 
-Specify `--user` unless `spotsh` can infer the SSH username from the AMI name.
+Specify `--user` if the AMI has no login user tag such as `spotsh.user`.
 
 ## Skill: Save a configured shell box as an AMI
 
